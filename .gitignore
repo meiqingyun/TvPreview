@@ -1,0 +1,41 @@
+# ========== Python ==========
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.eggs/
+*.egg-info/
+
+# ========== 运行时缓存 ==========
+cache/
+*.log
+
+# ========== 敏感信息 ==========
+.password
+.token
+
+# ========== 构建产物 ==========
+android_tv/.gradle/
+android_tv/app/build/
+android_tv/local.properties
+android_tv/**/build/
+
+# ========== 大型二进制工具 ==========
+cloudflared.exe
+jdk17/
+jdk17.zip
+
+# ========== 运行时生成的二维码图片 ==========
+二维码_*.png
+
+# ========== 临时文件 ==========
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.tmp
+
+# ========== 用户本地测试媒体（可选：首次提交后可按需取消忽略 test_media/ 中单个文件）==========
+# test_media/

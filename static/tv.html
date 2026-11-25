@@ -1,0 +1,850 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>媒体播放器 TV</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { width: 100%; height: 100%; overflow: hidden; color: #e8ecf3;
+    font-family: -apple-system, "Microsoft YaHei", "PingFang SC", sans-serif; }
+  body { user-select: none;
+    background: radial-gradient(1400px 700px at 12% -12%, #17253f 0%, #0b1019 55%, #070a12 100%); }
+
+  /* ========== 可聚焦元素：焦点高亮 ========== */
+  .focusable { outline: none; cursor: default;
+    transition: transform .16s cubic-bezier(.2,.7,.3,1), box-shadow .16s, background .16s, border-color .16s; }
+  .focusable:focus, .focusable.focus {
+    transform: scale(1.07);
+    box-shadow: 0 0 0 3px #5b8cff, 0 0 30px rgba(91,140,255,.55), 0 18px 42px rgba(0,0,0,.55);
+    z-index: 10;
+    position: relative;
+  }
+
+  /* ========== 登录页 ========== */
+  #login { position: fixed; top: 0; right: 0; bottom: 0; left: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: radial-gradient(circle at 50% 30%, #141a2a, #0a0e16); }
+  #login h1 { font-size: 48px; margin-bottom: 12px; color: #fff; }
+  #login .sub { color: #8b94a7; font-size: 20px; margin-bottom: 40px; }
+  #pwdBox { display: flex; align-items: center; gap: 16px; margin-bottom: 36px; }
+  #pwdDisplay { width: 360px; height: 72px; border: 3px solid #2a3140; border-radius: 12px; background: #141a2a; color: #fff; font-size: 36px; text-align: center; letter-spacing: 8px; }
+  #pwdDisplay.err { border-color: #d9534f; }
+  #keyboard { display: grid; grid-template-columns: repeat(6, 88px); gap: 14px; }
+  .kbd { width: 88px; height: 88px; border: none; border-radius: 14px; background: #1b212e; color: #e8ecf3; font-size: 30px; display: flex; align-items: center; justify-content: center; }
+  .kbd.accent { background: #3f6df5; color: #fff; font-size: 22px; }
+  .kbd.danger { background: #4a2226; color: #ff8a8a; }
+
+  /* ========== 主界面 ========== */
+  #app { display: none; width: 100%; height: 100%; flex-direction: column; }
+  #app.show { display: flex; }
+
+  header.tv { height: 92px; display: flex; align-items: center; padding: 0 36px; gap: 24px; flex-shrink: 0;
+    background: linear-gradient(180deg, rgba(20,28,44,.96), rgba(12,17,27,.9));
+    border-bottom: 1px solid rgba(96,130,196,.2);
+    box-shadow: 0 12px 32px rgba(0,0,0,.5); }
+  #crumb { font-size: 27px; font-weight: 500; color: #eaf0ff; letter-spacing: .4px; flex: 1;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #crumb .home { color: #5b8cff; margin-right: 10px; font-size: 24px; }
+  #crumb .def { color: #ffd166; margin-left: 10px; font-size: 18px; }
+  .filter { display: flex; margin-left: 24px; }
+  .fbtn { padding: 11px 26px; margin-left: 10px; border-radius: 999px; background: rgba(30,42,64,.72); color: #9fb0c9;
+    font-size: 21px; border: 1px solid rgba(96,130,196,.22); transition: all .18s; }
+  .fbtn.active { background: linear-gradient(135deg, #3f6df5, #5b8cff); border-color: transparent; color: #fff;
+    box-shadow: 0 6px 20px rgba(63,109,245,.45); }
+
+  main.tv { flex: 1; display: flex; overflow: hidden; }
+  #drives { width: 180px; padding: 20px 12px; border-right: 1px solid #1c2230; overflow-y: auto; display: none; flex-direction: column; gap: 12px; }
+  #drives.show { display: flex; }
+  .drive { padding: 20px 16px; border-radius: 12px; background: #1b212e; color: #cfd5e1; font-size: 26px; text-align: center; }
+  .drive small { display: block; font-size: 16px; color: #8b94a7; margin-top: 4px; }
+
+  #grid { flex: 1; padding: 28px 32px; overflow-y: auto; display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(248px, 1fr)); grid-auto-rows: 216px;
+    gap: 26px; align-content: start; }
+  .card { background: linear-gradient(180deg, #1a2233, #131a27); border-radius: 18px; overflow: hidden;
+    border: 1px solid rgba(96,130,196,.16); display: flex; flex-direction: column; height: 216px;
+    box-shadow: 0 10px 24px rgba(0,0,0,.35); }
+  .card .thumb { width: 100%; flex: 1; min-height: 0; background: #0d121c; display: flex;
+    align-items: center; justify-content: center; position: relative; overflow: hidden; }
+  .card .thumb img { width: 100%; height: 100%; object-fit: cover; }
+  .card .thumb .icon { font-size: 58px; filter: drop-shadow(0 6px 14px rgba(0,0,0,.45)); }
+  /* 缩略图底部渐隐，让文件名区域过渡更自然 */
+  .card .thumb .shade { position: absolute; top: 0; right: 0; bottom: 0; left: 0;
+    background: linear-gradient(180deg, rgba(0,0,0,0) 55%, rgba(8,12,20,.55)); pointer-events: none; }
+  .card .star { position: absolute; top: 10px; right: 12px; font-size: 20px; color: #ffd166;
+    text-shadow: 0 2px 8px rgba(0,0,0,.9); z-index: 2; }
+  .card .meta { flex: 0 0 auto; padding: 12px 16px 14px; background: rgba(9,13,21,.55); }
+  .card .name { font-size: 19px; line-height: 1.3; color: #eef3ff; font-weight: 500;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .card .info { font-size: 14px; line-height: 1.3; color: #8492a9; margin-top: 3px; }
+  .card.dir .thumb { background: linear-gradient(135deg, #33456b, #202f52); }
+  .card.video .thumb { background: linear-gradient(135deg, #452626, #2b1717); }
+  .card.image .thumb { background: linear-gradient(135deg, #234436, #162c20); }
+  .card.audio .thumb { background: linear-gradient(135deg, #453726, #2b2215); }
+  .card.doc .thumb { background: linear-gradient(135deg, #382545, #251630); }
+  .card.text .thumb { background: linear-gradient(135deg, #233246, #16202f); }
+
+  #empty { flex: 1; display: none; flex-direction: column; align-items: center; justify-content: center;
+    color: #5a6478; font-size: 26px; }
+  #empty .ic { font-size: 72px; opacity: .55; margin-bottom: 18px; }
+
+  /* 底部操作提示 */
+  #hint { height: 42px; display: flex; align-items: center; justify-content: center;
+    font-size: 17px; color: #61708a; background: rgba(8,12,20,.5); flex-shrink: 0;
+    border-top: 1px solid rgba(96,130,196,.12); }
+  #hint span { padding: 0 16px; }
+  #hint b { color: #8fa2c8; font-weight: 500; }
+
+  /* ========== 查看器（视频/图片/PPT/音频）========== */
+  #viewer { position: fixed; top: 0; right: 0; bottom: 0; left: 0; background: #000; display: none; flex-direction: column; z-index: 100; }
+  #viewer.show { display: flex; }
+  #viewer .stage { flex: 1; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+  #viewer .stage img { max-width: 100%; max-height: 100%; object-fit: contain; }
+  #viewer .stage video { max-width: 100%; max-height: 100%; background: #000; }
+
+  /* 悬浮信息：文件名左上角、页码/时间右上角，缩小半透明，不挡内容 */
+  #vTitle { position: absolute; top: 16px; left: 20px; max-width: 42%; font-size: 15px; color: rgba(255,255,255,.88);
+    background: rgba(0,0,0,.4); padding: 6px 12px; border-radius: 8px; white-space: nowrap; overflow: hidden;
+    text-overflow: ellipsis; z-index: 5; pointer-events: none; }
+  #vPage { position: absolute; top: 16px; right: 20px; font-size: 15px; color: rgba(255,255,255,.88);
+    background: rgba(0,0,0,.4); padding: 6px 12px; border-radius: 8px; z-index: 5; pointer-events: none; }
+  /* 视频进度：仅一条极细线贴在屏幕最底边 */
+  #vProgress { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(255,255,255,.15); display: none; z-index: 5; }
+  #vProgress.show { display: block; }
+  #vProgress > div { height: 100%; width: 0; background: #3f6df5; }
+
+  /* ========== 视频加载中：卡通小牛走路 ========== */
+  .video-loader {
+    position: absolute; top: 0; right: 0; bottom: 0; left: 0;
+    display: flex; align-items: flex-end; justify-content: center;
+    z-index: 20; pointer-events: none;
+    /* 不透明渐变背景，盖住底下的黑视频 + 悬浮标题/时间/进度条 */
+    background:
+      radial-gradient(1200px 700px at 50% 30%, #3a4d6e 0%, #1e2a42 45%, #0c1220 100%);
+  }
+  .video-loader.hidden { display: none; }
+
+  /* 小牛整体：轻微上下颠 + 缓慢左右踱步 */
+  .cow-wrap {
+    position: relative;
+    width: 320px; height: 200px;
+    margin-bottom: 80px;
+    animation: cowbob 0.7s ease-in-out infinite;
+  }
+  @keyframes cowbob {
+    0%, 100% { transform: translateY(0); }
+    50%      { transform: translateY(-4px); }
+  }
+
+  /* 地面影子：小牛一动就跟着伸缩 */
+  .cow-shadow {
+    position: absolute; bottom: -10px; left: 50%; transform: translateX(-50%);
+    width: 240px; height: 16px;
+    background: radial-gradient(ellipse at center, rgba(0,0,0,.55) 0%, rgba(0,0,0,0) 70%);
+    animation: shadowpulse 0.7s ease-in-out infinite;
+  }
+  @keyframes shadowpulse {
+    0%, 100% { transform: translateX(-50%) scaleX(1); opacity: .55; }
+    50%      { transform: translateX(-50%) scaleX(.88); opacity: .4; }
+  }
+
+  /* ===== 小牛身体 ===== */
+  .cow-body {
+    position: absolute; top: 58px; left: 70px;
+    width: 190px; height: 100px;
+    background: #f5f1e8;  /* 米白底 */
+    border-radius: 50% 46% 48% 52%;
+    box-shadow: inset -10px -14px 0 rgba(0,0,0,.08),
+                0 6px 0 rgba(0,0,0,.08);
+    /* 黑色斑点（用 box-shadow 伪元素） */
+  }
+  /* 身上的黑色斑点：用 ::before 画几块不规则黑斑 */
+  .cow-body::before {
+    content: ''; position: absolute;
+    width: 100%; height: 100%;
+    background:
+      radial-gradient(28px 22px at 28% 40%, #2a2a2a 50%, transparent 52%),
+      radial-gradient(22px 18px at 60% 25%, #2a2a2a 50%, transparent 52%),
+      radial-gradient(32px 24px at 72% 62%, #2a2a2a 50%, transparent 52%),
+      radial-gradient(18px 14px at 40% 72%, #2a2a2a 50%, transparent 52%),
+      radial-gradient(24px 18px at 85% 42%, #2a2a2a 50%, transparent 52%);
+    border-radius: inherit;
+  }
+
+  /* ===== 牛头 ===== */
+  .cow-head {
+    position: absolute; top: 20px; left: 26px;
+    width: 110px; height: 100px;
+    background: #f5f1e8;
+    border-radius: 50% 48% 44% 52%;
+    box-shadow: inset -6px -8px 0 rgba(0,0,0,.07),
+                0 4px 0 rgba(0,0,0,.06);
+    /* 脸中间一块黑斑（牛脸标志性） */
+    background-image:
+      radial-gradient(42px 36px at 55% 58%, #2a2a2a 50%, transparent 52%);
+  }
+  /* 头顶两块黑斑 */
+  .cow-head::before {
+    content: ''; position: absolute; top: 6px; left: 16px;
+    width: 78px; height: 28px;
+    background: radial-gradient(closest-side, #2a2a2a 50%, transparent 52%);
+  }
+
+  /* ===== 牛角 ===== */
+  .cow-horn {
+    position: absolute; top: 4px; width: 0; height: 0;
+    border-left: 14px solid transparent;
+    border-right: 14px solid transparent;
+    border-bottom: 34px solid #e8d7b8;
+    filter: drop-shadow(0 -2px 0 rgba(0,0,0,.12));
+  }
+  .cow-horn.l { left: 18px; transform: rotate(-16deg); }
+  .cow-horn.r { right: 18px; transform: rotate(16deg); }
+  .cow-horn::after {
+    content: ''; position: absolute; top: 10px; left: -5px;
+    width: 10px; height: 10px; background: #e8d7b8; border-radius: 50%;
+  }
+
+  /* ===== 耳朵 ===== */
+  .cow-ear {
+    position: absolute; top: 14px; width: 36px; height: 42px;
+    background: #f5f1e8; border-radius: 50% 40% 50% 40%;
+    box-shadow: inset -4px -4px 0 rgba(0,0,0,.08);
+  }
+  .cow-ear.l { left: -8px; transform: rotate(-22deg); }
+  .cow-ear.r { right: -8px; transform: rotate(22deg); }
+  .cow-ear::after {
+    content: ''; position: absolute; top: 10px; left: 8px;
+    width: 18px; height: 22px; background: #ffb3b3; border-radius: 50%;
+    opacity: .55;
+  }
+
+  /* ===== 眼睛 ===== */
+  .cow-eye {
+    position: absolute; top: 44px; width: 16px; height: 18px;
+    background: #fff; border-radius: 50%;
+    overflow: hidden;
+    animation: cowblink 3.5s ease-in-out infinite;
+  }
+  .cow-eye.l { left: 40px; }
+  .cow-eye.r { right: 40px; }
+  .cow-eye::after {
+    content: ''; position: absolute; bottom: 3px; left: 3px;
+    width: 10px; height: 12px; background: #1a1a1a; border-radius: 50%;
+  }
+  .cow-eye::before {
+    content: ''; position: absolute; top: 3px; left: 5px;
+    width: 4px; height: 4px; background: #fff; border-radius: 50%; z-index: 1;
+  }
+  @keyframes cowblink {
+    0%, 93%, 100% { transform: scaleY(1); }
+    96%           { transform: scaleY(.05); }
+  }
+
+  /* ===== 牛鼻子 ===== */
+  .cow-nose {
+    position: absolute; top: 62px; left: 50%; transform: translateX(-50%);
+    width: 34px; height: 24px;
+    background: #ffb3b3; border-radius: 50% 50% 46% 46%;
+    box-shadow: inset 0 -4px 0 rgba(0,0,0,.08);
+  }
+  .cow-nose::before, .cow-nose::after {
+    content: ''; position: absolute; top: 8px;
+    width: 8px; height: 10px; background: #4a2a2a; border-radius: 50%;
+  }
+  .cow-nose::before { left: 4px; }
+  .cow-nose::after  { right: 4px; }
+
+  /* ===== 嘴巴 ===== */
+  .cow-mouth {
+    position: absolute; top: 82px; left: 50%; transform: translateX(-50%);
+    width: 24px; height: 8px;
+    border-top: 2px solid #4a2a2a; border-radius: 0 0 16px 16px;
+  }
+
+  /* ===== 4 条腿：走路交替摆动 ===== */
+  .cow-leg {
+    position: absolute; top: 146px; width: 24px; height: 34px;
+    background: #f5f1e8; border-radius: 8px;
+    box-shadow: inset -3px -3px 0 rgba(0,0,0,.08);
+    transform-origin: top center;
+  }
+  .cow-leg::after {
+    content: ''; position: absolute; bottom: -4px; left: -2px;
+    width: 28px; height: 8px; background: #2a2a2a; border-radius: 4px;
+  }
+  /* 前腿 */
+  .cow-leg.fl { left: 80px;  animation: legfront 0.7s ease-in-out infinite; }
+  .cow-leg.fr { left: 130px; animation: legfront 0.7s ease-in-out infinite 0.35s; }
+  /* 后腿 */
+  .cow-leg.bl { left: 190px; animation: legback  0.7s ease-in-out infinite; }
+  .cow-leg.br { left: 230px; animation: legback  0.7s ease-in-out infinite 0.35s; }
+
+  @keyframes legfront {
+    0%, 100% { transform: rotate(-28deg); }
+    50%      { transform: rotate(22deg); }
+  }
+  @keyframes legback {
+    0%, 100% { transform: rotate(22deg); }
+    50%      { transform: rotate(-28deg); }
+  }
+
+  /* ===== 尾巴 ===== */
+  .cow-tail {
+    position: absolute; top: 78px; right: -2px;
+    width: 36px; height: 6px; background: #f5f1e8;
+    border-radius: 0 6px 6px 0;
+    transform-origin: left center;
+    animation: tailwag 0.9s ease-in-out infinite;
+  }
+  .cow-tail::after {
+    content: ''; position: absolute; right: -4px; top: -8px;
+    width: 14px; height: 20px; background: #2a2a2a; border-radius: 50%;
+  }
+  @keyframes tailwag {
+    0%, 100% { transform: rotate(-20deg); }
+    50%      { transform: rotate(30deg); }
+  }
+
+  /* ===== 走路时身体整体轻微左右晃 + 背景雪花/斑点？不要了已经很满了 ===== */
+
+  /* 错误状态：小牛换成 😵‍💫 */
+  .video-loader.err .cow-wrap { display: none; }
+  .video-loader.err .emo {
+    font-size: 88px;
+    filter: drop-shadow(0 4px 14px rgba(0,0,0,.6));
+  }
+
+
+  #toast { position: fixed; bottom: 64px; left: 50%; transform: translateX(-50%) translateY(16px);
+    background: rgba(30,42,64,.97); color: #fff; padding: 16px 36px; border-radius: 999px; font-size: 22px;
+    z-index: 200; display: none; border: 1px solid rgba(91,140,255,.4);
+    box-shadow: 0 16px 44px rgba(0,0,0,.65); }
+  #toast.show { display: block; transform: translateX(-50%) translateY(0); }
+
+  /* 滚动条隐藏 */
+  ::-webkit-scrollbar { width: 0; height: 0; }
+</style>
+</head>
+<body>
+
+<!-- ========== 登录页 ========== -->
+<div id="login">
+  <h1>媒体播放器 TV</h1>
+  <div class="sub">请输入访问密码</div>
+  <div id="pwdBox">
+    <div id="pwdDisplay" class="focusable" tabindex="0"></div>
+  </div>
+  <div id="keyboard"></div>
+</div>
+
+<!-- ========== 主界面 ========== -->
+<div id="app">
+  <header class="tv">
+    <div id="crumb">—</div>
+    <div class="filter">
+      <button class="fbtn" data-filter="all" tabindex="-1">全部</button>
+      <button class="fbtn" data-filter="video" tabindex="-1">视频</button>
+      <button class="fbtn" data-filter="image" tabindex="-1">图片</button>
+      <button class="fbtn" data-filter="audio" tabindex="-1">音频</button>
+      <button class="fbtn" data-filter="doc" tabindex="-1">文档</button>
+      <button class="fbtn" data-filter="text" tabindex="-1">文本</button>
+    </div>
+  </header>
+  <main class="tv">
+    <div id="grid"></div>
+    <div id="empty"><div class="ic">📂</div><div id="emptyText">该目录为空</div></div>
+  </main>
+  <div id="hint">
+    <span>方向键 <b>移动</b></span>
+    <span><b>确定</b> 打开</span>
+    <span><b>长按确定</b> 设为默认文件夹</span>
+    <span><b>返回</b> 上一级</span>
+  </div>
+</div>
+
+<!-- ========== 查看器 ========== -->
+<div id="viewer">
+  <div class="stage" id="stage"></div>
+  <div id="vTitle"></div>
+  <div id="vPage"></div>
+  <div id="vProgress"><div></div></div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+/* ===================== 全局状态 ===================== */
+const $ = s => document.querySelector(s);
+const API = (p, q = {}) => {
+  const u = new URL(p, location.origin);
+  Object.entries(q).forEach(([k, v]) => u.searchParams.set(k, v));
+  return fetch(u).then(r => r.json().catch(() => ({})));
+};
+let TOKEN = new URL(location.href).searchParams.get('token') || '';
+let state = { path: '', parent: '', filter: 'all', dirs: [], files: [] };
+let viewer = null;  // 当前查看器状态 {type, list, idx}
+let lastOpenPath = '';  // 最近打开的文件路径，用于关闭查看器后恢复焦点
+// 默认打开文件夹：长按确定键设置，持久化在 localStorage
+let defaultFolder = null;
+try { defaultFolder = JSON.parse(localStorage.getItem('tv_default_folder') || 'null'); } catch (e) { defaultFolder = null; }
+let defaultBackUsed = false;  // 默认文件夹的「返回直接回根目录」是否已用掉
+
+/* ===================== Toast ===================== */
+let toastTimer;
+function toast(msg) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 2000);
+}
+
+/* ===================== 焦点二维导航 ===================== */
+/** 获取所有当前可见的可聚焦元素 */
+function focusables() {
+  return Array.from(document.querySelectorAll('.focusable'))
+    .filter(el => {
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 && el.offsetParent !== null;
+    });
+}
+/** 方向键导航：找到指定方向上距离最近的元素 */
+function navFocus(dx, dy) {
+  const cur = document.activeElement;
+  const list = focusables();
+  if (!list.length) return;
+  if (!cur || !list.includes(cur)) { list[0].focus(); return; }
+  const cr = cur.getBoundingClientRect();
+  const cx = cr.left + cr.width / 2, cy = cr.top + cr.height / 2;
+  let best = null, bestD = Infinity;
+  for (const el of list) {
+    if (el === cur) continue;
+    const r = el.getBoundingClientRect();
+    const ex = r.left + r.width / 2, ey = r.top + r.height / 2;
+    const ddx = ex - cx, ddy = ey - cy;
+    // 主轴位移：水平导航看 ddx，垂直导航看 ddy
+    const primary = dx !== 0 ? ddx : ddy;
+    const secondary = dx !== 0 ? ddy : ddx;
+    if (Math.sign(primary) !== Math.sign(dx !== 0 ? dx : dy)) continue;
+    // 主轴位移过小说明是同一行/列的亚像素抖动，不能算作该方向上的目标
+    if (Math.abs(primary) < 20) continue;
+    // 方向锥限制：副轴偏移不得超过主轴位移，避免串到斜上/斜下方的其他区域
+    if (Math.abs(secondary) > Math.abs(primary)) continue;
+    // 主轴距离 + 副轴偏移加权，保证优先选择正对方向的元素
+    const dist = Math.abs(primary) + Math.abs(secondary) * 0.6;
+    if (dist < bestD) { bestD = dist; best = el; }
+  }
+  if (best) best.focus();
+}
+
+/* ===================== 登录 ===================== */
+function initLogin() {
+  if (TOKEN) { $('#login').style.display = 'none'; $('#app').classList.add('show'); enterStart(); return; }
+  let pwd = '';
+  const disp = $('#pwdDisplay');
+  const kb = $('#keyboard');
+  const keys = ['1','2','3','4','5','6','7','8','9','0','⌫','✓'];
+  keys.forEach(k => {
+    const b = document.createElement('button');
+    b.className = 'kbd focusable' + (k === '✓' ? ' accent' : k === '⌫' ? ' danger' : '');
+    b.textContent = k;
+    b.tabIndex = 0;
+    b.addEventListener('click', () => {
+      if (k === '⌫') pwd = pwd.slice(0, -1);
+      else if (k === '✓') tryLogin(pwd);
+      else pwd += k;
+      disp.textContent = '•'.repeat(pwd.length);
+      disp.classList.remove('err');
+    });
+    kb.appendChild(b);
+  });
+  disp.focus();
+}
+async function tryLogin(pwd) {
+  try {
+    const r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: pwd }) });
+    const j = await r.json();
+    if (j.token) {
+      TOKEN = j.token;
+      $('#login').style.display = 'none';
+      $('#app').classList.add('show');
+      enterStart();
+    } else {
+      $('#pwdDisplay').classList.add('err');
+      toast('密码错误');
+    }
+  } catch (e) { toast('连接服务器失败'); }
+}
+
+/* ===================== 目录浏览 ===================== */
+/** 启动/登录后进入默认文件夹（若已设置），否则进入根目录 */
+function enterStart() {
+  defaultBackUsed = false;
+  load(defaultFolder && defaultFolder.path ? defaultFolder.path : '');
+}
+
+async function load(path) {
+  const q = { path, type: state.filter, token: TOKEN };
+  try {
+    const data = await API('/api/list', q);
+    state.path = data.path || '';
+    state.parent = data.parent || '';
+    state.dirs = data.dirs || [];
+    state.files = data.files || [];
+    render();
+  } catch (e) { toast('加载失败'); }
+}
+
+/** 渲染顶部面包屑：首页图标 + 当前路径 + 默认文件夹星标 */
+function renderCrumb() {
+  const isDef = defaultFolder && state.path && defaultFolder.path === state.path;
+  $('#crumb').innerHTML =
+    '<span class="home">🏠</span>' + esc(state.path || '我的电脑') +
+    (isDef ? '<span class="def">★ 默认</span>' : '');
+}
+
+function render() {
+  renderCrumb();
+  // 过滤标签
+  document.querySelectorAll('.fbtn').forEach(b => b.classList.toggle('active', b.dataset.filter === state.filter));
+  // 文件夹与文件合并成一个网格：文件夹在前
+  const items = [...state.dirs, ...state.files];
+  const grid = $('#grid');
+  grid.innerHTML = '';
+  if (!items.length) {
+    grid.style.display = 'none';
+    $('#empty').style.display = 'flex';
+    $('#emptyText').textContent = state.path ? '该目录为空' : '没有可显示的磁盘或文件';
+    return;
+  }
+  grid.style.display = 'grid';
+  $('#empty').style.display = 'none';
+  items.forEach((f) => {
+    const card = document.createElement('div');
+    card.className = `card focusable ${f.is_dir ? 'dir' : f.type}`;
+    card.tabIndex = 0;
+    const icon = f.is_dir ? '📁' : f.type === 'video' ? '🎬' : f.type === 'image' ? '🖼' : f.type === 'audio' ? '🎵' : f.type === 'doc' ? '📄' : f.type === 'text' ? '📝' : '📄';
+    let thumb = '';
+    if (!f.is_dir && (f.type === 'image' || f.type === 'video')) {
+      thumb = `<img src="/api/thumb?path=${encodeURIComponent(f.path)}&token=${TOKEN}" onerror="this.style.display='none';this.nextElementSibling.style.display=''">`;
+    }
+    const isDefault = f.is_dir && defaultFolder && defaultFolder.path === f.path;
+    card.innerHTML = `
+      <div class="thumb">${thumb}<span class="icon" ${thumb ? 'style="display:none"' : ''}>${icon}</span><span class="shade"></span>${isDefault ? '<span class="star">★</span>' : ''}</div>
+      <div class="meta"><div class="name">${esc(f.name)}</div><div class="info">${f.is_dir ? (isDefault ? '文件夹 · 默认打开' : '文件夹') : (f.size_text || fmtSize(f.size))}</div></div>`;
+    card.dataset.path = f.path;
+    card.addEventListener('click', () => openFile(f));
+    grid.appendChild(card);
+  });
+  // 自动聚焦第一个卡片（从查看器返回时优先恢复原卡片）
+  const back = lastOpenPath && Array.from(grid.querySelectorAll('.card')).find(c => c.dataset.path === lastOpenPath);
+  const first = back || grid.querySelector('.focusable');
+  if (first) first.focus();
+}
+
+/** 长按确定键：把当前焦点的文件夹设为/取消默认打开文件夹 */
+function toggleDefaultFolder() {
+  const el = document.activeElement;
+  if (!el || !el.classList.contains('card') || !el.classList.contains('dir')) {
+    toast('请先选中一个文件夹');
+    return '0';
+  }
+  const p = el.dataset.path;
+  const nameEl = el.querySelector('.name');
+  const name = nameEl ? nameEl.textContent : p;
+  if (defaultFolder && defaultFolder.path === p) {
+    defaultFolder = null;
+    localStorage.removeItem('tv_default_folder');
+    toast(`已取消默认文件夹：${name}`);
+  } else {
+    defaultFolder = { path: p, name };
+    localStorage.setItem('tv_default_folder', JSON.stringify(defaultFolder));
+    toast(`已设为默认文件夹：${name}`);
+  }
+  renderCrumb();
+  // 就地刷新所有卡片上的星标，避免重新渲染丢失焦点
+  document.querySelectorAll('#grid .card').forEach(c => {
+    const on = c.classList.contains('dir') && defaultFolder && c.dataset.path === defaultFolder.path;
+    let st = c.querySelector('.star');
+    if (on && !st) {
+      st = document.createElement('span');
+      st.className = 'star';
+      st.textContent = '★';
+      c.querySelector('.thumb').appendChild(st);
+    } else if (!on && st) {
+      st.remove();
+    }
+    const infoEl = c.querySelector('.info');
+    if (infoEl && c.classList.contains('dir')) infoEl.textContent = on ? '文件夹 · 默认打开' : '文件夹';
+  });
+  return '1';
+}
+
+function esc(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+function fmtSize(n) {
+  if (!n) return '';
+  const u = ['B','KB','MB','GB','TB']; let i = 0, v = n;
+  while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
+  return `${v.toFixed(i ? 1 : 0)} ${u[i]}`;
+}
+
+/* ===================== 打开文件/文件夹 ===================== */
+function openFile(f, idx) {
+  if (f.is_dir) { lastOpenPath = ''; load(f.path); return; }
+  lastOpenPath = f.path;
+  // 收集同类型文件列表用于翻页
+  const list = state.files.filter(x => !x.is_dir && x.type === f.type);
+  const pos = list.findIndex(x => x.path === f.path);
+  if (f.type === 'video') openViewer('video', list, pos);
+  else if (f.type === 'image') openViewer('image', list, pos);
+  else if (f.type === 'doc') openViewer('doc', [f], 0);
+  else if (f.type === 'text') openViewer('text', [f], 0);
+  else if (f.type === 'audio') openViewer('audio', list, pos);
+  else toast('暂不支持该格式');
+}
+
+/* ===================== 查看器 ===================== */
+function openViewer(type, list, idx) {
+  viewer = { type, list, idx };
+  const v = $('#viewer');
+  v.classList.add('show');
+  renderViewer();
+}
+function closeViewer() {
+  const stage = $('#stage');
+  if (viewer) {
+    const v = stage.querySelector('video');
+    if (v) { v.pause(); v.src = ''; }
+  }
+  stage.innerHTML = '';
+  $('#viewer').classList.remove('show');
+  viewer = null;
+  // 回到之前打开的文件卡片
+  const cards = Array.from(document.querySelectorAll('#grid .card'));
+  const target = lastOpenPath && cards.find(c => c.dataset.path === lastOpenPath);
+  const el = target || cards[0];
+  if (el) el.focus();
+}
+async function renderViewer() {
+  const stage = $('#stage');
+  const f = viewer.list[viewer.idx];
+  stage.innerHTML = '';
+  $('#vTitle').textContent = f.name;
+  $('#vPage').textContent = '';
+  $('#vProgress').classList.remove('show');
+  $('#vProgress > div').style.width = '0';
+  if (viewer.type === 'video') {
+    $('#vProgress').classList.add('show');
+    // ===== 卡通小牛 loading：纯 div 画的奶牛 + 走路动画 =====
+    const loader = document.createElement('div');
+    loader.className = 'video-loader';
+    loader.innerHTML = `
+      <div class="cow-wrap">
+        <div class="cow-shadow"></div>
+        <div class="cow-body"></div>
+        <div class="cow-horn l"></div><div class="cow-horn r"></div>
+        <div class="cow-ear l"></div><div class="cow-ear r"></div>
+        <div class="cow-head">
+          <div class="cow-eye blink l"></div><div class="cow-eye blink r"></div>
+          <div class="cow-nose"></div><div class="cow-mouth"></div>
+        </div>
+        <div class="cow-leg fl"></div><div class="cow-leg fr"></div>
+        <div class="cow-leg bl"></div><div class="cow-leg br"></div>
+        <div class="cow-tail"></div>
+      </div>
+    `;
+    stage.appendChild(loader);
+    const hideLoader = () => { loader.classList.add('hidden'); };
+    const errLoader = (msg) => {
+      loader.classList.add('err');
+      loader.innerHTML = `<div class="emo">😵‍💫</div>`;
+    };
+    // 兜底：15 秒后自动隐藏 loading（就算没 canplay 也不一直卡着）
+    const loaderTimer = setTimeout(hideLoader, 15000);
+
+    const v = document.createElement('video');
+    v.src = `/api/file?path=${encodeURIComponent(f.path)}&token=${TOKEN}`;
+    v.controls = false; v.autoplay = true; v.playsInline = true;
+    v.style.maxWidth = '100%'; v.style.maxHeight = '100%';
+    v.addEventListener('playing', () => { clearTimeout(loaderTimer); hideLoader(); });
+    v.addEventListener('canplay', () => { clearTimeout(loaderTimer); hideLoader(); });
+    v.addEventListener('error', () => {
+      clearTimeout(loaderTimer);
+      const code = v.error ? v.error.code : 0;
+      // 3 = MEDIA_ERR_DECODE（比如 HEVC 软解失败），4 = MEDIA_ERR_SRC_NOT_SUPPORTED
+      const msg = (code === 3 || code === 4) ? '视频编码暂不支持' : '视频加载失败';
+      errLoader(msg);
+    });
+    v.addEventListener('timeupdate', () => {
+      $('#vProgress > div').style.width = (v.currentTime / v.duration * 100) + '%';
+      $('#vPage').textContent = `${fmtT(v.currentTime)} / ${fmtT(v.duration)}`;
+    });
+    stage.appendChild(v);
+  } else if (viewer.type === 'image') {
+    const img = document.createElement('img');
+    img.src = `/api/file?path=${encodeURIComponent(f.path)}&token=${TOKEN}`;
+    stage.appendChild(img);
+  } else if (viewer.type === 'doc') {
+    try {
+      const p = await API('/api/doc/slides', { path: f.path, token: TOKEN });
+      const pages = (p.slides || []).map(u => `${u}?token=${TOKEN}`);
+      if (!pages.length) { toast('文档没有可显示的页面'); return; }
+      viewer.docPages = pages;
+      viewer.docIdx = 0;
+      renderDocPage();
+    } catch (e) { toast('文档加载失败'); }
+    return;
+  } else if (viewer.type === 'text') {
+    try {
+      viewer.textPath = f.path;
+      viewer.textIdx = 0;
+      renderTextPage();
+    } catch (e) { toast('文本加载失败'); }
+    return;
+  } else if (viewer.type === 'audio') {
+    const a = document.createElement('audio');
+    a.src = `/api/file?path=${encodeURIComponent(f.path)}&token=${TOKEN}`;
+    a.controls = true; a.autoplay = true;
+    a.style.width = '80%'; a.style.maxWidth = '600px';
+    stage.appendChild(a);
+  }
+}
+/** 渲染 Office 文档（doc/docx/xls/xlsx/pdf/rtf 等）的当前页 */
+function renderDocPage() {
+  const stage = $('#stage');
+  stage.innerHTML = '';
+  const pg = viewer.docPages[viewer.docIdx];
+  const img = document.createElement('img');
+  img.src = pg;
+  stage.appendChild(img);
+  $('#vTitle').textContent = viewer.list[0].name;
+  $('#vPage').textContent = `${viewer.docIdx + 1} / ${viewer.docPages.length}`;
+}
+
+/** 渲染纯文本文件的当前页（后端按行分页） */
+async function renderTextPage() {
+  const stage = $('#stage');
+  stage.innerHTML = '';
+  const body = document.createElement('pre');
+  body.style.cssText = 'margin:0;padding:32px 48px;white-space:pre-wrap;word-break:break-word;' +
+    'color:#dfe6f2;font-family:"Consolas","Courier New",monospace;font-size:20px;line-height:1.7;' +
+    'width:100%;height:100%;overflow:auto;';
+  stage.appendChild(body);
+  const data = await API('/api/text', { path: viewer.textPath, page: viewer.textIdx, token: TOKEN });
+  body.textContent = (data.lines || []).join('\n');
+  viewer.textTotal = data.total || 1;
+  $('#vTitle').textContent = viewer.list[0].name;
+  $('#vPage').textContent = `${(data.page || 0) + 1} / ${viewer.textTotal}`;
+}
+function fmtT(s) {
+  if (!isFinite(s)) return '00:00';
+  const m = Math.floor(s / 60), ss = Math.floor(s % 60);
+  return `${String(m).padStart(2, '0')}:${String(ss).padStart(2, '0')}`;
+}
+function viewerPrev() {
+  if (viewer.type === 'doc') {
+    if (viewer.docIdx > 0) { viewer.docIdx--; renderDocPage(); }
+  } else if (viewer.type === 'text') {
+    if (viewer.textIdx > 0) { viewer.textIdx--; renderTextPage(); }
+  } else {
+    if (viewer.idx > 0) { viewer.idx--; renderViewer(); }
+  }
+}
+function viewerNext() {
+  if (viewer.type === 'doc') {
+    if (viewer.docIdx < viewer.docPages.length - 1) { viewer.docIdx++; renderDocPage(); }
+  } else if (viewer.type === 'text') {
+    if (viewer.textIdx < (viewer.textTotal || 1) - 1) { viewer.textIdx++; renderTextPage(); }
+  } else {
+    if (viewer.idx < viewer.list.length - 1) { viewer.idx++; renderViewer(); }
+  }
+}
+
+/* ===================== 事件绑定 ===================== */
+document.querySelectorAll('.fbtn').forEach(b => {
+  b.addEventListener('click', () => { state.filter = b.dataset.filter; load(state.path); });
+});
+
+/* 全局按键：方向键导航 + 回车 + 返回 */
+document.addEventListener('keydown', e => {
+  // 查看器内：左右翻页优先
+  if (viewer) {
+    if (e.key === 'ArrowLeft') { e.preventDefault(); viewerPrev(); return; }
+    if (e.key === 'ArrowRight') { e.preventDefault(); viewerNext(); return; }
+    if (e.key === 'Backspace' || e.key === 'Escape') { e.preventDefault(); closeViewer(); return; }
+  }
+  if (e.key === 'ArrowUp') { e.preventDefault(); navFocus(0, -1); }
+  else if (e.key === 'ArrowDown') { e.preventDefault(); navFocus(0, 1); }
+  else if (e.key === 'ArrowLeft') { e.preventDefault(); navFocus(-1, 0); }
+  else if (e.key === 'ArrowRight') { e.preventDefault(); navFocus(1, 0); }
+  else if (e.key === 'Enter' || e.key === ' ') {
+    const el = document.activeElement;
+    if (el && el.classList.contains('focusable')) { e.preventDefault(); el.click(); }
+  }
+  else if (e.key === 'Backspace') {
+    // 返回上级
+    if (!viewer) { e.preventDefault(); goBack(); }
+  }
+});
+
+/* 供 Android 壳调用：遥控器方向键/确定键统一交给页面处理，避免与 WebView 原生焦点双重响应 */
+window.tvKey = function (k) {
+  if (k === 'center-long') {
+    // 长按确定：仅列表页有效，用于设置/取消默认文件夹
+    if (viewer) return '0';
+    return toggleDefaultFolder();
+  }
+  if (viewer) {
+    // 查看器内：左右切换上一个/下一个；视频额外支持上下快退/快进、确定键暂停/播放
+    if (k === 'left') { viewerPrev(); return '1'; }
+    if (k === 'right') { viewerNext(); return '1'; }
+    if (viewer.type === 'video') {
+      const v = $('#stage video');
+      if (v) {
+        if (k === 'up') { v.currentTime = Math.min(v.duration || 0, v.currentTime + 10); toast('快进 10 秒'); return '1'; }
+        if (k === 'down') { v.currentTime = Math.max(0, v.currentTime - 10); toast('快退 10 秒'); return '1'; }
+        if (k === 'center') {
+          if (v.paused) { v.play(); toast('播放'); }
+          else { v.pause(); toast('暂停'); }
+          return '1';
+        }
+      }
+    }
+    if (k === 'center') { return '1'; }
+  }
+  if (k === 'center') {
+    const el = document.activeElement;
+    if (el && el.classList.contains('focusable')) { el.click(); return '1'; }
+    return '0';
+  }
+  const map = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] };
+  const d = map[k];
+  if (d) navFocus(d[0], d[1]);
+  return '1';
+};
+
+/* 返回上一级：默认文件夹下「首次返回」直接回到根目录，之后按正常父目录返回 */
+function goBack() {
+  if (viewer) { closeViewer(); return true; }
+  if (defaultFolder && defaultFolder.path && state.path === defaultFolder.path && !defaultBackUsed) {
+    defaultBackUsed = true;
+    load('');
+    return true;
+  }
+  if (state.path) { load(state.parent || ''); return true; }
+  return false;
+}
+
+/* 供 Android 壳调用：返回键优先交给页面处理，返回 'handled' 表示页面已消费 */
+window.tvBack = function () {
+  return goBack() ? 'handled' : 'no';
+};
+
+/* 阻止视频/图片默认全屏手势干扰 */
+document.addEventListener('touchstart', e => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
+
+/* ===================== 启动 ===================== */
+initLogin();
+</script>
+</body>
+</html>
