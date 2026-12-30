@@ -36,6 +36,17 @@
     display: flex; align-items: center; justify-content: center; font-size: 18px; flex-shrink: 0;
   }
   header .icon-btn:active { background: #34405a; }
+  header .icon-btn.game-btn {
+    background: linear-gradient(135deg, #fd79a8, #feca57);
+    color: #fff; font-size: 20px;
+    animation: wiggle 3s ease-in-out infinite;
+  }
+  header .icon-btn.game-btn:active { filter: brightness(0.85); }
+  @keyframes wiggle {
+    0%,100% { transform: rotate(0deg); }
+    25%     { transform: rotate(-8deg); }
+    75%     { transform: rotate(8deg); }
+  }
   #crumb { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 15px; }
   #crumb small { color: #8b94a7; }
 
@@ -439,6 +450,7 @@
   <button class="icon-btn" id="uploadBtn" title="上传文件/文件夹">&#8682;</button>
   <button class="icon-btn" id="sampleBtn" title="样品处理">&#128203;</button>
   <button class="icon-btn" id="shareBtn" title="扫码访问">&#128247;</button>
+  <a class="icon-btn game-btn" href="/game" title="英语小游戏">&#127918;</a>
 </header>
 
 <nav id="filters">

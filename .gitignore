@@ -29,6 +29,16 @@ jdk17.zip
 # ========== 运行时生成的二维码图片 ==========
 二维码_*.png
 
+# ========== 运行时日志目录 ==========
+logs/
+
+# ========== 调试截图与临时输出 ==========
+tv_dbg*.png
+tv_screenshot*.png
+tv_game.png
+tv_home.png
+launch
+
 # ========== 临时文件 ==========
 .DS_Store
 Thumbs.db

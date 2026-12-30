@@ -266,7 +266,20 @@ def page_tv(token: str = ""):
                         headers={"Cache-Control": "no-store, must-revalidate"})
 
 
+@app.get("/game", response_class=HTMLResponse)
+def page_game():
+    """儿童英语学习小游戏（卡通风格）"""
+    return FileResponse(STATIC_DIR / "game.html",
+                        headers={"Cache-Control": "no-store, must-revalidate"})
+
+
 # ---------- 目录浏览 ----------
+@app.get("/api/ping")
+def api_ping():
+    """探活接口：无需访问令牌，供 TV 端在多候选地址中探测本服务是否可达"""
+    return {"ok": True, "app": "online-viewer"}
+
+
 @app.get("/api/list")
 def api_list(path: str = "", type: str = "all", token: str = ""):
     """列出目录内容。path 为空时返回盘符 + 常用目录；type 为类型过滤器"""
@@ -1178,7 +1191,12 @@ def print_qr(title: str, url: str):
     qr = qrcode.QRCode(border=1)
     qr.add_data(url)
     qr.make()
-    qr.print_ascii(invert=True)
+    try:
+        qr.print_ascii(invert=True)
+    except Exception:
+        # 控制台编码（如 GBK）不支持二维码块字符时直接跳过 ASCII 输出，
+        # 避免打印二维码失败导致整个服务启动中断
+        pass
     try:
         fname = "二维码_外网.png" if "外网" in title else "二维码_局域网.png"
         qrcode.make(url).save(BASE_DIR / fname)
@@ -1208,10 +1226,11 @@ def print_banner_when_ready(server):
 
 def main():
     """程序入口：解析参数、按需启动外网隧道线程并阻塞运行 Web 服务"""
-    # 后台运行时 stdout 为块缓冲，改为行缓冲保证二维码/日志实时可见
+    # 后台运行时 stdout 为块缓冲，改为行缓冲保证二维码/日志实时可见；
+    # errors="replace" 防止控制台编码不支持某些字符时抛异常导致启动失败
     try:
-        sys.stdout.reconfigure(line_buffering=True)
-        sys.stderr.reconfigure(line_buffering=True)
+        sys.stdout.reconfigure(line_buffering=True, errors="replace")
+        sys.stderr.reconfigure(line_buffering=True, errors="replace")
     except Exception:
         pass
     parser = argparse.ArgumentParser(description="手机扫码查看/播放 PC 文件")

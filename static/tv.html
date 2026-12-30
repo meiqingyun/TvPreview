@@ -375,10 +375,23 @@
 <script>
 /* ===================== 全局状态 ===================== */
 const $ = s => document.querySelector(s);
-const API = (p, q = {}) => {
+/**
+ * 请求 JSON 接口。
+ * fetch 对 4xx/5xx 不会抛异常，若直接解析会把错误响应当成空数据，
+ * 因此这里显式校验状态码，失败时抛出带 status 的错误供调用方分类处理。
+ */
+const API = async (p, q = {}) => {
   const u = new URL(p, location.origin);
   Object.entries(q).forEach(([k, v]) => u.searchParams.set(k, v));
-  return fetch(u).then(r => r.json().catch(() => ({})));
+  const r = await fetch(u);
+  let data = {};
+  try { data = await r.json(); } catch (e) { data = {}; }
+  if (!r.ok) {
+    const err = new Error(data.detail || `HTTP ${r.status}`);
+    err.status = r.status;
+    throw err;
+  }
+  return data;
 };
 let TOKEN = new URL(location.href).searchParams.get('token') || '';
 let state = { path: '', parent: '', filter: 'all', dirs: [], files: [] };
@@ -438,11 +451,16 @@ function navFocus(dx, dy) {
 }
 
 /* ===================== 登录 ===================== */
+/** 初始化登录页：无令牌或令牌失效时展示数字键盘（可重复调用，内部先清空重建） */
 function initLogin() {
   if (TOKEN) { $('#login').style.display = 'none'; $('#app').classList.add('show'); enterStart(); return; }
   let pwd = '';
   const disp = $('#pwdDisplay');
   const kb = $('#keyboard');
+  kb.innerHTML = '';           // 令牌失效后重新登录时避免键盘按钮叠加
+  disp.textContent = '';
+  $('#login').style.display = 'flex';
+  $('#app').classList.remove('show');
   const keys = ['1','2','3','4','5','6','7','8','9','0','⌫','✓'];
   keys.forEach(k => {
     const b = document.createElement('button');
@@ -483,6 +501,7 @@ function enterStart() {
   load(defaultFolder && defaultFolder.path ? defaultFolder.path : '');
 }
 
+/** 加载指定目录；令牌失效回到登录页，目录不存在回退根目录，避免页面卡在空白态 */
 async function load(path) {
   const q = { path, type: state.filter, token: TOKEN };
   try {
@@ -492,7 +511,29 @@ async function load(path) {
     state.dirs = data.dirs || [];
     state.files = data.files || [];
     render();
-  } catch (e) { toast('加载失败'); }
+  } catch (e) {
+    // 401 = 访问令牌失效（服务更换过令牌）→ 清空状态并回到密码登录页
+    if (e.status === 401) {
+      TOKEN = '';
+      defaultFolder = null;
+      localStorage.removeItem('tv_default_folder');
+      initLogin();
+      toast('访问已失效，请重新输入密码');
+      return;
+    }
+    // 404 = 目录不存在 → 若是默认文件夹则清理记录，统一回退到根目录
+    if (e.status === 404 && path) {
+      if (defaultFolder && defaultFolder.path === path) {
+        defaultFolder = null;
+        localStorage.removeItem('tv_default_folder');
+      }
+      toast('文件夹不存在，已返回根目录');
+      load('');
+      return;
+    }
+    // 其他错误（断网/超时/权限）只提示，不再递归请求，避免无限循环
+    toast(e.message || '加载失败');
+  }
 }
 
 /** 渲染顶部面包屑：首页图标 + 当前路径 + 默认文件夹星标 */
@@ -603,6 +644,22 @@ function openFile(f, idx) {
   else toast('暂不支持该格式');
 }
 
+/* ===================== 远程文件自动缓存 ===================== */
+/**
+ * 通知 Android 壳把远程文件缓存到电视本地。
+ * 仅在壳注入 window.TVNative 时生效（手机浏览器访问时自动跳过），
+ * 同一文件在原生侧会去重，不会重复下载。
+ */
+function autoCacheRemote(f) {
+  try {
+    if (!window.TVNative || !window.TVNative.cacheRemote) return;
+    if (localStorage.getItem('tv_auto_cache') === '0') return;
+    if (f.size && f.size > 3 * 1024 * 1024 * 1024) return;   // 超过 3GB 不自动缓存
+    const url = location.origin + '/api/file?path=' + encodeURIComponent(f.path) + '&token=' + TOKEN;
+    window.TVNative.cacheRemote(url, f.name, f.size || 0);
+  } catch (e) { /* 缓存失败不影响正常播放 */ }
+}
+
 /* ===================== 查看器 ===================== */
 function openViewer(type, list, idx) {
   viewer = { type, list, idx };
@@ -634,6 +691,7 @@ async function renderViewer() {
   $('#vProgress').classList.remove('show');
   $('#vProgress > div').style.width = '0';
   if (viewer.type === 'video') {
+    autoCacheRemote(f);
     $('#vProgress').classList.add('show');
     // ===== 卡通小牛 loading：纯 div 画的奶牛 + 走路动画 =====
     const loader = document.createElement('div');
@@ -681,6 +739,7 @@ async function renderViewer() {
     });
     stage.appendChild(v);
   } else if (viewer.type === 'image') {
+    autoCacheRemote(f);
     const img = document.createElement('img');
     img.src = `/api/file?path=${encodeURIComponent(f.path)}&token=${TOKEN}`;
     stage.appendChild(img);
@@ -695,6 +754,7 @@ async function renderViewer() {
     } catch (e) { toast('文档加载失败'); }
     return;
   } else if (viewer.type === 'text') {
+    autoCacheRemote(f);
     try {
       viewer.textPath = f.path;
       viewer.textIdx = 0;
@@ -702,6 +762,7 @@ async function renderViewer() {
     } catch (e) { toast('文本加载失败'); }
     return;
   } else if (viewer.type === 'audio') {
+    autoCacheRemote(f);
     const a = document.createElement('audio');
     a.src = `/api/file?path=${encodeURIComponent(f.path)}&token=${TOKEN}`;
     a.controls = true; a.autoplay = true;
@@ -777,7 +838,8 @@ document.addEventListener('keydown', e => {
   else if (e.key === 'ArrowDown') { e.preventDefault(); navFocus(0, 1); }
   else if (e.key === 'ArrowLeft') { e.preventDefault(); navFocus(-1, 0); }
   else if (e.key === 'ArrowRight') { e.preventDefault(); navFocus(1, 0); }
-  else if (e.key === 'Enter' || e.key === ' ') {
+  /* 小米 TV WebView 遥控器确定键发 Center，需同时匹配 Enter + Center */
+  else if (e.key === 'Enter' || e.key === 'Center' || e.key === ' ' || e.keyCode === 13 || e.keyCode === 23) {
     const el = document.activeElement;
     if (el && el.classList.contains('focusable')) { e.preventDefault(); el.click(); }
   }

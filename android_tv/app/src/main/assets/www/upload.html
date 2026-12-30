@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>上传到电视</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { min-height: 100vh; color: #e8ecf3; background: radial-gradient(1200px 600px at 20% -10%, #1b2b48 0%, #0b1019 55%, #070a12 100%);
+    font-family: -apple-system, "Microsoft YaHei", "PingFang SC", sans-serif; padding: 24px 18px 60px; }
+  .wrap { max-width: 720px; margin: 0 auto; }
+  header { display: flex; align-items: center; margin-bottom: 22px; }
+  header .logo { font-size: 40px; margin-right: 12px; }
+  header h1 { font-size: 24px; font-weight: 600; }
+  header .sub { font-size: 13px; color: #7d8ca6; margin-top: 4px; }
+  .card { background: linear-gradient(180deg, rgba(28,38,58,.92), rgba(17,24,37,.92));
+    border: 1px solid rgba(96,130,196,.18); border-radius: 18px; padding: 20px; margin-bottom: 18px;
+    box-shadow: 0 12px 30px rgba(0,0,0,.35); }
+  .stat { display: flex; justify-content: space-between; font-size: 14px; color: #9fb0c9; }
+  .stat b { color: #eaf0ff; font-weight: 600; }
+  .bar { height: 8px; border-radius: 999px; background: rgba(96,130,196,.15); margin-top: 12px; overflow: hidden; }
+  .bar > div { height: 100%; width: 0; border-radius: 999px; background: linear-gradient(90deg, #3f6df5, #5b8cff); transition: width .3s; }
+
+  .pick { display: block; width: 100%; border: 2px dashed rgba(96,130,196,.35); border-radius: 18px;
+    padding: 40px 20px; text-align: center; color: #9fb0c9; font-size: 17px; cursor: pointer;
+    background: rgba(20,29,45,.55); transition: all .2s; }
+  .pick:active, .pick.drag { border-color: #5b8cff; background: rgba(63,109,245,.14); color: #eaf0ff; }
+  .pick .ic { font-size: 46px; display: block; margin-bottom: 12px; }
+
+  .file { display: flex; align-items: center; padding: 14px 0; border-bottom: 1px solid rgba(96,130,196,.12); }
+  .file:last-child { border-bottom: none; }
+  .file .ico { width: 42px; font-size: 26px; text-align: center; }
+  .file .body { flex: 1; min-width: 0; margin: 0 10px; }
+  .file .name { font-size: 15px; color: #eaf0ff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .file .meta { font-size: 12px; color: #7d8ca6; margin-top: 4px; }
+  .file .pbar { height: 4px; border-radius: 999px; background: rgba(96,130,196,.16); margin-top: 8px; overflow: hidden; }
+  .file .pbar > div { height: 100%; width: 0; background: linear-gradient(90deg, #3f6df5, #5b8cff); transition: width .2s; }
+  .file .state { font-size: 13px; color: #9fb0c9; margin-left: 8px; white-space: nowrap; }
+  .file .state.ok { color: #6fe0a0; }
+  .file .state.err { color: #ff8a8a; }
+
+  .tip { font-size: 13px; color: #616f88; line-height: 1.7; margin-top: 10px; }
+  .actions { display: flex; margin-top: 16px; }
+  button.main { flex: 1; border: none; border-radius: 14px; padding: 16px; font-size: 17px;
+    background: linear-gradient(135deg, #3f6df5, #5b8cff); color: #fff; font-weight: 600; }
+  button.main:disabled { opacity: .45; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="logo">📺</div>
+    <div>
+      <h1>上传到电视</h1>
+      <div class="sub" id="tvAddr">正在获取电视信息…</div>
+    </div>
+  </header>
+
+  <div class="card">
+    <div class="stat"><span>电视存储剩余</span><b id="freeText">—</b></div>
+    <div class="bar"><div id="freeBar"></div></div>
+    <div class="tip">文件将保存到电视应用的「我的文件」目录，断网时也能在电视上播放。</div>
+  </div>
+
+  <div class="card">
+    <label class="pick" id="pick">
+      <input type="file" id="fileInput" multiple class="hidden">
+      <span class="ic">⬆️</span>
+      点此选择文件，或把文件拖到这里
+    </label>
+    <div id="list"></div>
+    <div class="actions">
+      <button class="main" id="startBtn" disabled>开始上传</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+let queue = [];      // 待上传文件
+let uploading = false;
+
+/** 字节数转可读大小 */
+function fmt(n) {
+  if (!n) return '0 B';
+  const u = ['B','KB','MB','GB','TB']; let i = 0, v = n;
+  while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
+  return `${v.toFixed(i ? 1 : 0)} ${u[i]}`;
+}
+
+/** 读取电视存储信息（剩余空间、地址） */
+async function loadInfo() {
+  try {
+    const r = await fetch('/api/info');
+    const j = await r.json();
+    $('#tvAddr').textContent = '电视地址 ' + (j.localIp || '') + ':' + j.port;
+    $('#freeText').textContent = (j.freeText || '—') + ' / ' + (j.totalText || '—');
+    const used = 1 - (j.free / j.total);
+    $('#freeBar').style.width = Math.max(0, Math.min(100, used * 100)) + '%';
+  } catch (e) {
+    $('#tvAddr').textContent = '无法获取电视信息';
+  }
+}
+
+/** 文件类型图标 */
+function iconOf(name) {
+  const ext = (name.split('.').pop() || '').toLowerCase();
+  if (['mp4','mkv','avi','mov','ts','webm','wmv','flv'].includes(ext)) return '🎬';
+  if (['jpg','jpeg','png','gif','bmp','webp'].includes(ext)) return '🖼';
+  if (['mp3','flac','wav','aac','m4a','ogg'].includes(ext)) return '🎵';
+  if (['pdf','doc','docx','xls','xlsx','ppt','pptx'].includes(ext)) return '📄';
+  return '📁';
+}
+
+/** 加入上传队列（自动去重同名文件） */
+function addFiles(files) {
+  for (const f of files) {
+    if (queue.some(q => q.file.name === f.name && q.file.size === f.size)) continue;
+    queue.push({ file: f, state: 'pending', progress: 0, msg: '等待上传' });
+  }
+  renderQueue();
+}
+
+/** 渲染上传队列 */
+function renderQueue() {
+  const list = $('#list');
+  list.innerHTML = '';
+  queue.forEach((item, idx) => {
+    const row = document.createElement('div');
+    row.className = 'file';
+    row.innerHTML = `
+      <div class="ico">${iconOf(item.file.name)}</div>
+      <div class="body">
+        <div class="name">${escapeHtml(item.file.name)}</div>
+        <div class="meta">${fmt(item.file.size)}</div>
+        <div class="pbar"><div style="width:${item.progress}%"></div></div>
+      </div>
+      <div class="state ${item.state === 'done' ? 'ok' : item.state === 'error' ? 'err' : ''}">${item.msg}</div>`;
+    list.appendChild(row);
+  });
+  const pending = queue.filter(q => q.state === 'pending').length;
+  $('#startBtn').disabled = pending === 0 || uploading;
+  $('#startBtn').textContent = uploading ? '上传中…' : `开始上传（${pending}）`;
+}
+
+/** 单个文件串行上传，使用 XHR 获取上传进度 */
+function uploadOne(item) {
+  return new Promise(resolve => {
+    const xhr = new XMLHttpRequest();
+    const url = '/api/upload?path=media&name=' + encodeURIComponent(item.file.name);
+    xhr.open('PUT', url);
+    xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+    xhr.upload.onprogress = e => {
+      if (e.lengthComputable) {
+        item.progress = Math.round(e.loaded / e.total * 100);
+        item.msg = item.progress + '%';
+        renderQueue();
+      }
+    };
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        item.state = 'done'; item.progress = 100; item.msg = '完成';
+      } else {
+        item.state = 'error'; item.msg = '失败';
+      }
+      renderQueue(); resolve();
+    };
+    xhr.onerror = () => {
+      item.state = 'error'; item.msg = '失败';
+      renderQueue(); resolve();
+    };
+    xhr.send(item.file);
+  });
+}
+
+/** 串行上传全部待上传文件 */
+async function startUpload() {
+  if (uploading) return;
+  uploading = true;
+  renderQueue();
+  for (const item of queue) {
+    if (item.state !== 'pending') continue;
+    item.state = 'uploading'; item.msg = '上传中';
+    renderQueue();
+    await uploadOne(item);
+  }
+  uploading = false;
+  renderQueue();
+  loadInfo();
+}
+
+/** HTML 转义，避免文件名注入 */
+function escapeHtml(s) {
+  const d = document.createElement('div');
+  d.textContent = s;
+  return d.innerHTML;
+}
+
+$('#pick').addEventListener('click', () => $('#fileInput').click());
+$('#fileInput').addEventListener('change', e => {
+  addFiles(e.target.files);
+  e.target.value = '';
+});
+$('#startBtn').addEventListener('click', startUpload);
+
+// 桌面浏览器支持拖拽上传
+const pick = $('#pick');
+['dragenter','dragover'].forEach(ev => pick.addEventListener(ev, e => {
+  e.preventDefault(); pick.classList.add('drag');
+}));
+['dragleave','drop'].forEach(ev => pick.addEventListener(ev, e => {
+  e.preventDefault(); pick.classList.remove('drag');
+}));
+pick.addEventListener('drop', e => {
+  if (e.dataTransfer && e.dataTransfer.files) addFiles(e.dataTransfer.files);
+});
+
+loadInfo();
+</script>
+</body>
+</html>
