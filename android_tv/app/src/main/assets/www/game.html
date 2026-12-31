@@ -1,0 +1,770 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>趣味英语乐园 🎈</title>
+<style>
+/* ========== 卡通全局样式 ========== */
+* { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+html, body { height: 100%; }
+body {
+  font-family: "Comic Sans MS", "Chalkboard SE", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  background: linear-gradient(160deg, #ffecd2 0%, #fcb69f 50%, #a1c4fd 100%);
+  min-height: 100dvh; min-height: 100vh;
+  color: #2d3436;
+  overflow-x: hidden;
+}
+button { font-family: inherit; border: none; cursor: pointer; }
+
+/* ========== 彩色泡泡背景 ========== */
+.bg-deco { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 0; }
+.bg-deco span {
+  position: absolute; border-radius: 50%;
+  animation: float linear infinite;
+  opacity: 0.25;
+}
+@keyframes float {
+  0%   { transform: translateY(110vh) rotate(0deg); }
+  100% { transform: translateY(-20vh) rotate(360deg); }
+}
+
+/* ========== 通用容器 ========== */
+.screen {
+  position: relative; z-index: 1;
+  max-width: 480px; margin: 0 auto; padding: 20px 16px;
+  min-height: 100dvh;
+  display: none; flex-direction: column; gap: 16px;
+}
+.screen.active { display: flex; }
+
+/* ========== 首页 / 关卡选择 ========== */
+.title {
+  text-align: center; padding: 30px 0 10px;
+}
+.title h1 {
+  font-size: 34px; font-weight: 900;
+  background: linear-gradient(90deg, #ff6b6b, #feca57, #48dbfb, #ff9ff3, #54a0ff);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  text-shadow: 3px 3px 0 rgba(255,255,255,.6);
+  line-height: 1.2;
+}
+.title p { font-size: 15px; color: #6c5ce7; margin-top: 6px; font-weight: 600; }
+
+.levels { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; flex: 1; padding-top: 10px; }
+.level-card {
+  background: #fff; border-radius: 22px; padding: 18px 14px;
+  display: flex; flex-direction: column; align-items: center; gap: 8px;
+  box-shadow: 0 6px 0 rgba(0,0,0,.08), 0 10px 20px rgba(0,0,0,.05);
+  transition: transform .15s;
+  position: relative; overflow: hidden;
+}
+.level-card:active { transform: translateY(4px); box-shadow: 0 2px 0 rgba(0,0,0,.08); }
+.level-card .emoji {
+  font-size: 44px; line-height: 1;
+  animation: bounce 2.5s ease-in-out infinite;
+}
+@keyframes bounce {
+  0%,100% { transform: translateY(0); }
+  50%     { transform: translateY(-6px); }
+}
+.level-card .lvl-name { font-size: 18px; font-weight: 700; color: #2d3436; }
+.level-card .lvl-sub { font-size: 12px; color: #8b94a7; }
+.level-card .lvl-best {
+  position: absolute; top: 8px; right: 8px;
+  background: #ffeaa7; color: #e17055; font-size: 11px; font-weight: 700;
+  padding: 2px 8px; border-radius: 10px;
+}
+.level-card[data-color="animal"]  { border-top: 5px solid #fd79a8; }
+.level-card[data-color="fruit"]   { border-top: 5px solid #e17055; }
+.level-card[data-color="color"]   { border-top: 5px solid #6c5ce7; }
+.level-card[data-color="number"]  { border-top: 5px solid #00b894; }
+.level-card[data-color="mix"]     { border-top: 5px solid #0984e3; }
+
+/* ========== 游戏页 ========== */
+.game-header {
+  display: flex; align-items: center; gap: 10px;
+  background: #fff; border-radius: 18px; padding: 12px 16px;
+  box-shadow: 0 4px 0 rgba(0,0,0,.06);
+}
+.back-btn { font-size: 22px; padding: 4px; }
+.progress {
+  flex: 1; height: 10px; background: #dfe6e9; border-radius: 5px; overflow: hidden;
+}
+.progress .bar {
+  height: 100%; width: 0%;
+  background: linear-gradient(90deg, #00b894, #55efc4);
+  border-radius: 5px; transition: width .4s;
+}
+.score {
+  font-size: 16px; font-weight: 800; color: #e17055;
+  background: #ffeaa7; padding: 4px 12px; border-radius: 12px;
+}
+
+.question-card {
+  background: #fff; border-radius: 24px; padding: 30px 20px;
+  box-shadow: 0 6px 0 rgba(0,0,0,.08);
+  text-align: center; flex: 1;
+  display: flex; flex-direction: column; align-items: center; gap: 18px;
+}
+.q-type { font-size: 13px; color: #a29bfe; font-weight: 700; letter-spacing: 1px; }
+.q-emoji {
+  font-size: 96px; line-height: 1;
+  filter: drop-shadow(0 4px 8px rgba(0,0,0,.15));
+  animation: pop .4s ease-out;
+}
+@keyframes pop {
+  0% { transform: scale(.5); opacity: 0; }
+  60%{ transform: scale(1.15); }
+  100%{ transform: scale(1); opacity: 1; }
+}
+.q-word {
+  font-size: 40px; font-weight: 900; color: #2d3436;
+  letter-spacing: 1px;
+}
+.q-zh { font-size: 20px; color: #636e72; font-weight: 700; }
+.hint-text { font-size: 13px; color: #b2bec3; font-style: italic; }
+
+.speak-btn {
+  background: linear-gradient(135deg, #74b9ff, #0984e3);
+  color: #fff; font-size: 16px; font-weight: 700;
+  padding: 8px 22px; border-radius: 20px;
+  box-shadow: 0 4px 0 #0652DD;
+  display: inline-flex; align-items: center; gap: 6px;
+}
+.speak-btn:active { transform: translateY(3px); box-shadow: 0 1px 0 #0652DD; }
+
+/* 选项按钮 */
+.options { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.opt {
+  background: #fff; border-radius: 18px; padding: 18px 10px;
+  font-size: 20px; font-weight: 700; color: #2d3436;
+  box-shadow: 0 4px 0 rgba(0,0,0,.08);
+  transition: transform .1s, box-shadow .1s;
+  min-height: 64px;
+}
+.opt:active { transform: translateY(3px); box-shadow: 0 1px 0 rgba(0,0,0,.08); }
+.opt.correct { background: #55efc4; color: #00b894; animation: shake .4s; }
+.opt.wrong   { background: #fab1a0; color: #d63031; animation: wobble .4s; }
+@keyframes shake {
+  0%,100%{ transform: translateX(0) scale(1.05); }
+  25%    { transform: translateX(-8px) scale(1.05); }
+  75%    { transform: translateX(8px) scale(1.05); }
+}
+@keyframes wobble {
+  0%,100%{ transform: translateX(0); }
+  20%,60%{ transform: translateX(-6px); }
+  40%,80%{ transform: translateX(6px); }
+}
+
+/* 即时反馈 toast */
+.feedback {
+  position: fixed; top: 30%; left: 50%; transform: translate(-50%, -50%) scale(0);
+  font-size: 80px; z-index: 100; pointer-events: none;
+  animation: fb .8s ease-out forwards;
+}
+@keyframes fb {
+  0%   { transform: translate(-50%, -50%) scale(0); }
+  30%  { transform: translate(-50%, -50%) scale(1.4); }
+  60%  { transform: translate(-50%, -50%) scale(1); opacity: 1; }
+  100% { transform: translate(-50%, -70%) scale(1); opacity: 0; }
+}
+
+/* ========== 结算页 ========== */
+.result { text-align: center; padding: 30px 0; }
+.result .big-emoji { font-size: 100px; animation: pop .6s ease-out; }
+.result h2 { font-size: 32px; font-weight: 900; color: #2d3436; margin: 10px 0 4px; }
+.result .score-big {
+  font-size: 56px; font-weight: 900;
+  background: linear-gradient(90deg, #e17055, #fdcb6e);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.result .score-sub { font-size: 14px; color: #b2bec3; margin-bottom: 20px; }
+.result .stars { font-size: 40px; letter-spacing: 4px; margin: 8px 0; }
+
+.result-actions { display: flex; gap: 12px; padding-top: 10px; }
+.big-btn {
+  flex: 1; padding: 16px; border-radius: 20px;
+  font-size: 18px; font-weight: 800;
+  box-shadow: 0 5px 0 rgba(0,0,0,.15);
+  transition: transform .1s;
+}
+.big-btn:active { transform: translateY(4px); box-shadow: 0 1px 0 rgba(0,0,0,.15); }
+.big-btn.primary { background: linear-gradient(135deg, #fd79a8, #e84393); color: #fff; }
+.big-btn.ghost   { background: #fff; color: #6c5ce7; border: 3px solid #dfe6e9; }
+
+/* 烟花粒子 */
+.firework { position: fixed; width: 10px; height: 10px; border-radius: 50%; pointer-events: none; z-index: 50; }
+
+/* ========== TV 遥控器焦点高亮 ========== */
+.focusable:focus {
+  outline: none;
+  transform: scale(1.08) !important;
+  box-shadow: 0 0 0 4px #5b8cff, 0 0 30px rgba(91,140,255,.55), 0 18px 42px rgba(0,0,0,.55) !important;
+  z-index: 10; position: relative;
+  background: #fff !important;
+  color: #2d3436 !important;
+}
+.level-card.focusable:focus { border-color: #5b8cff; }
+.opt.focusable:focus { background: #fff !important; color: #2d3436 !important; }
+.speak-btn.focusable:focus { box-shadow: 0 0 0 4px #5b8cff, 0 0 30px rgba(91,140,255,.55) !important; }
+.back-btn.focusable:focus { box-shadow: 0 0 0 4px #5b8cff, 0 0 30px rgba(91,140,255,.55) !important; }
+.big-btn.focusable:focus { box-shadow: 0 0 0 4px #5b8cff, 0 0 30px rgba(91,140,255,.55), 0 18px 42px rgba(0,0,0,.55) !important; }
+
+/* ========== 首页返回入口 ========== */
+.home-link {
+  text-align: center; padding: 10px;
+  font-size: 13px; color: #636e72;
+}
+.home-link a { color: #0984e3; text-decoration: none; font-weight: 700; }
+.home-link a:active { opacity: .7; }
+
+/* ========== 小屏适配 ========== */
+@media (max-width: 360px) {
+  .title h1 { font-size: 28px; }
+  .q-emoji { font-size: 76px; }
+  .q-word  { font-size: 32px; }
+  .opt     { font-size: 17px; }
+}
+</style>
+</head>
+<body>
+
+<!-- 彩色泡泡背景 -->
+<div class="bg-deco" id="bgDeco"></div>
+
+<!-- ===== 首页：关卡选择 ===== -->
+<div class="screen active" id="screenHome">
+  <div class="title">
+    <h1>趣味英语乐园</h1>
+    <p>🌟 和小朋友一起学英语啦 🌟</p>
+  </div>
+  <div class="levels" id="levelsGrid"></div>
+  <div class="home-link"><a href="/">← 返回文件浏览</a></div>
+</div>
+
+<!-- ===== 游戏页 ===== -->
+<div class="screen" id="screenGame">
+  <div class="game-header">
+    <button class="back-btn focusable" tabindex="0" onclick="goHome()">🏠</button>
+    <div class="progress"><div class="bar" id="progressBar"></div></div>
+    <div class="score" id="scoreBox">⭐ 0</div>
+  </div>
+  <div class="question-card">
+    <div class="q-type" id="qTypeLabel">看图选英文</div>
+    <div class="q-emoji" id="qEmoji">🐶</div>
+    <div class="q-word" id="qWord" style="display:none">DOG</div>
+    <div class="q-zh" id="qZh" style="display:none">狗</div>
+    <div class="hint-text" id="qHint">点击下方正确的英文单词</div>
+    <button class="speak-btn focusable" id="speakBtn" tabindex="0" style="display:none" onclick="speakCurrent()">🔊 听一听</button>
+  </div>
+  <div class="options" id="optionsGrid"></div>
+  <div class="home-link"><a href="/">← 返回文件浏览</a></div>
+</div>
+
+<!-- ===== 结算页 ===== -->
+<div class="screen" id="screenResult">
+  <div class="result">
+    <div class="big-emoji" id="resultEmoji">🎉</div>
+    <h2 id="resultTitle">太棒啦!</h2>
+    <div class="stars" id="resultStars">⭐⭐⭐</div>
+    <div class="score-big" id="resultScore">100</div>
+    <div class="score-sub" id="resultSub">答对 10 / 10 题</div>
+  </div>
+  <div class="result-actions">
+    <button class="big-btn ghost focus" tabindex="0" onclick="goHome()">选关卡</button>
+    <button class="big-btn primary focus" tabindex="0" onclick="replay()">🔄 再玩一次</button>
+  </div>
+  <div class="home-link"><a href="/">← 返回文件浏览</a></div>
+</div>
+
+<script>
+/* ============================================================
+   趣味英语乐园 —— 儿童英语单词学习游戏
+   技术栈：原生 HTML/CSS/JS + Web Speech API
+   题型：看图选英文 / 看英文选中文 / 听发音选单词
+   ============================================================ */
+
+/* ---------- 词库定义 ---------- */
+const LEVELS = [
+  {
+    id: "animal", name: "动物王国", emoji: "🦁", color: "animal",
+    words: [
+      { en: "dog",     zh: "狗",   emoji: "🐶" },
+      { en: "cat",     zh: "猫",   emoji: "🐱" },
+      { en: "rabbit",  zh: "兔子", emoji: "🐰" },
+      { en: "bear",    zh: "熊",   emoji: "🐻" },
+      { en: "panda",   zh: "熊猫", emoji: "🐼" },
+      { en: "pig",     zh: "猪",   emoji: "🐷" },
+      { en: "cow",     zh: "牛",   emoji: "🐮" },
+      { en: "monkey",  zh: "猴子", emoji: "🐵" },
+      { en: "chicken", zh: "鸡",   emoji: "🐔" },
+      { en: "duck",    zh: "鸭子", emoji: "🦆" },
+      { en: "frog",    zh: "青蛙", emoji: "🐸" },
+      { en: "fish",    zh: "鱼",   emoji: "🐟" },
+      { en: "bird",    zh: "鸟",   emoji: "🐦" },
+      { en: "butterfly", zh: "蝴蝶", emoji: "🦋" },
+      { en: "bee",     zh: "蜜蜂", emoji: "🐝" },
+      { en: "tiger",   zh: "老虎", emoji: "🐯" },
+      { en: "elephant", zh: "大象", emoji: "🐘" },
+      { en: "lion",    zh: "狮子", emoji: "🦁" },
+    ]
+  },
+  {
+    id: "fruit", name: "水果乐园", emoji: "🍓", color: "fruit",
+    words: [
+      { en: "apple",    zh: "苹果",   emoji: "🍎" },
+      { en: "banana",   zh: "香蕉",   emoji: "🍌" },
+      { en: "grape",    zh: "葡萄",   emoji: "🍇" },
+      { en: "orange",   zh: "橙子",   emoji: "🍊" },
+      { en: "strawberry", zh: "草莓", emoji: "🍓" },
+      { en: "watermelon", zh: "西瓜", emoji: "🍉" },
+      { en: "peach",    zh: "桃子",   emoji: "🍑" },
+      { en: "cherry",   zh: "樱桃",   emoji: "🍒" },
+      { en: "pineapple", zh: "菠萝", emoji: "🍍" },
+      { en: "pear",     zh: "梨",     emoji: "🍐" },
+      { en: "lemon",    zh: "柠檬",   emoji: "🍋" },
+      { en: "tomato",   zh: "西红柿", emoji: "🍅" },
+      { en: "carrot",   zh: "胡萝卜", emoji: "🥕" },
+      { en: "corn",     zh: "玉米",   emoji: "🌽" },
+    ]
+  },
+  {
+    id: "color", name: "彩虹颜色", emoji: "🌈", color: "color",
+    words: [
+      { en: "red",    zh: "红色",   emoji: "🔴" },
+      { en: "yellow", zh: "黄色",   emoji: "🟡" },
+      { en: "blue",   zh: "蓝色",   emoji: "🔵" },
+      { en: "green",  zh: "绿色",   emoji: "🟢" },
+      { en: "orange", zh: "橙色",   emoji: "🟠" },
+      { en: "purple", zh: "紫色",   emoji: "🟣" },
+      { en: "pink",   zh: "粉色",   emoji: "🌸" },
+      { en: "black",  zh: "黑色",   emoji: "⚫" },
+      { en: "white",  zh: "白色",   emoji: "⚪" },
+      { en: "brown",  zh: "棕色",   emoji: "🟤" },
+    ]
+  },
+  {
+    id: "number", name: "数字大冒险", emoji: "🔢", color: "number",
+    words: [
+      { en: "one",   zh: "一", emoji: "1️⃣" },
+      { en: "two",   zh: "二", emoji: "2️⃣" },
+      { en: "three", zh: "三", emoji: "3️⃣" },
+      { en: "four",  zh: "四", emoji: "4️⃣" },
+      { en: "five",  zh: "五", emoji: "5️⃣" },
+      { en: "six",   zh: "六", emoji: "6️⃣" },
+      { en: "seven", zh: "七", emoji: "7️⃣" },
+      { en: "eight", zh: "八", emoji: "8️⃣" },
+      { en: "nine",  zh: "九", emoji: "9️⃣" },
+      { en: "ten",   zh: "十", emoji: "🔟" },
+    ]
+  },
+  {
+    id: "mix", name: "混合挑战", emoji: "🎲", color: "mix",
+    words: null  // 运行时自动从其他四关混合
+  }
+];
+
+/* ---------- 状态 ---------- */
+let state = {
+  level: null,       // 当前关卡
+  questions: [],     // 本题列表
+  idx: 0,            // 当前题号
+  score: 0,
+  correct: 0,
+  total: 10,
+  best: {}           // 各关卡最高分（localStorage 持久化）
+};
+
+/* ---------- 初始化 ---------- */
+(function init() {
+  // 加载最高分
+  try { state.best = JSON.parse(localStorage.getItem("enGameBest") || "{}"); } catch { state.best = {}; }
+
+  // 画彩色泡泡背景
+  const bg = document.getElementById("bgDeco");
+  const colors = ["#ff7675","#fdcb6e","#55efc4","#74b9ff","#a29bfe","#fd79a8","#81ecec"];
+  for (let i = 0; i < 14; i++) {
+    const s = document.createElement("span");
+    const size = 40 + Math.random() * 80;
+    s.style.cssText = `
+      width:${size}px;height:${size}px;
+      left:${Math.random()*100}%;
+      background:${colors[i%colors.length]};
+      animation-duration:${10+Math.random()*12}s;
+      animation-delay:${-Math.random()*15}s;
+    `;
+    bg.appendChild(s);
+  }
+
+  renderLevels();
+})();
+
+/* ---------- 渲染关卡卡片 ---------- */
+function renderLevels() {
+  const grid = document.getElementById("levelsGrid");
+  grid.innerHTML = "";
+  LEVELS.forEach(lv => {
+    const best = state.best[lv.id] || 0;
+    const card = document.createElement("button");
+    card.className = "level-card focusable";
+    card.tabIndex = 0;
+    card.dataset.color = lv.color;
+    card.innerHTML = `
+      <div class="emoji">${lv.emoji}</div>
+      <div class="lvl-name">${lv.name}</div>
+      <div class="lvl-sub">10 道题</div>
+      ${best > 0 ? `<div class="lvl-best">🏆 ${best}</div>` : ""}
+    `;
+    card.onclick = () => startLevel(lv.id);
+    grid.appendChild(card);
+  });
+}
+
+/* ---------- 开始某关卡 ---------- */
+function startLevel(levelId) {
+  const lv = LEVELS.find(l => l.id === levelId);
+  let pool = lv.words;
+  if (lv.id === "mix") {
+    pool = [];
+    ["animal","fruit","color","number"].forEach(id => {
+      const sub = LEVELS.find(l => l.id === id);
+      pool = pool.concat(sub.words);
+    });
+  }
+
+  // 从词库随机抽 10 个
+  const shuffled = pool.slice().sort(() => Math.random() - 0.5);
+  state.questions = shuffled.slice(0, Math.min(state.total, shuffled.length)).map(w => buildQuestion(w, pool));
+  state.level = lv;
+  state.idx = 0; state.score = 0; state.correct = 0;
+
+  showScreen("screenGame");
+  renderQuestion();
+}
+
+/* ---------- 根据单词生成一道题 ---------- */
+function buildQuestion(word, pool) {
+  // 随机选题型：0=看图选英文  1=看英文选中文  2=听发音选英文
+  const types = ["pic2en", "en2zh", "listen2en"];
+  const type = types[Math.floor(Math.random() * types.length)];
+
+  // 生成干扰项（同关卡中其他单词）
+  const others = pool.filter(w => w.en !== word.en);
+  const distractors = others.sort(() => Math.random() - 0.5).slice(0, 3);
+
+  if (type === "pic2en") {
+    const opts = [word.en, ...distractors.map(d => d.en)].sort(() => Math.random() - 0.5);
+    return { type, word, options: opts };
+  } else if (type === "en2zh") {
+    const opts = [word.zh, ...distractors.map(d => d.zh)].sort(() => Math.random() - 0.5);
+    return { type, word, options: opts };
+  } else {
+    const opts = [word.en, ...distractors.map(d => d.en)].sort(() => Math.random() - 0.5);
+    return { type, word, options: opts };
+  }
+}
+
+/* ---------- 渲染当前题目 ---------- */
+function renderQuestion() {
+  const q = state.questions[state.idx];
+
+  // 题型标签
+  const typeLabel = {
+    pic2en:   "看图选英文",
+    en2zh:    "看英文选中文",
+    listen2en:"听发音选英文"
+  }[q.type];
+  document.getElementById("qTypeLabel").textContent = typeLabel;
+
+  // 主图示区
+  const emojiEl  = document.getElementById("qEmoji");
+  const wordEl   = document.getElementById("qWord");
+  const zhEl     = document.getElementById("qZh");
+  const hintEl   = document.getElementById("qHint");
+  const speakBtn = document.getElementById("speakBtn");
+
+  // 重置动画
+  emojiEl.style.animation = "none"; emojiEl.offsetHeight; emojiEl.style.animation = "";
+
+  emojiEl.style.display = "none";
+  wordEl.style.display  = "none";
+  zhEl.style.display    = "none";
+  speakBtn.style.display = "none";
+
+  if (q.type === "pic2en") {
+    emojiEl.style.display = "block";
+    emojiEl.textContent = q.word.emoji;
+    hintEl.textContent = "点击下方正确的英文单词";
+  } else if (q.type === "en2zh") {
+    wordEl.style.display = "block";
+    wordEl.textContent = q.word.en.toUpperCase();
+    speakBtn.style.display = "inline-flex";
+    hintEl.textContent = "点击下方正确的中文意思";
+  } else {
+    speakBtn.style.display = "inline-flex";
+    emojiEl.style.display  = "none";
+    hintEl.textContent = "点喇叭听发音，然后选单词 👇";
+    // 自动播放一次
+    setTimeout(() => speakWord(q.word.en), 400);
+  }
+
+  // 顶部进度 & 分数
+  document.getElementById("progressBar").style.width =
+    ((state.idx / state.total) * 100) + "%";
+  document.getElementById("scoreBox").textContent = "⭐ " + state.score;
+
+  // 渲染选项
+  const grid = document.getElementById("optionsGrid");
+  grid.innerHTML = "";
+  q.options.forEach(optText => {
+    const btn = document.createElement("button");
+    btn.className = "opt focusable";
+    btn.tabIndex = 0;
+    btn.textContent = optText;
+    btn.onclick = () => answer(btn, optText);
+    grid.appendChild(btn);
+  });
+  // 选项渲染完毕后给第一个选项焦点
+  const firstOpt = grid.querySelector(".focusable");
+  if (firstOpt) firstOpt.focus();
+
+  // 保存当前发音词供 speakCurrent() 使用
+  window._curQ = q;
+}
+
+/* ---------- 答题 ---------- */
+function answer(btn, choice) {
+  const q = state.questions[state.idx];
+  const correctText = q.type === "en2zh" ? q.word.zh : q.word.en;
+  const isCorrect = choice === correctText;
+
+  // 禁用所有选项
+  document.querySelectorAll("#optionsGrid .opt").forEach(b => b.onclick = null);
+
+  if (isCorrect) {
+    btn.classList.add("correct");
+    state.score += 10;
+    state.correct++;
+    showFeedback("✅");
+    speakWord(q.word.en);
+    spawnFirework();
+  } else {
+    btn.classList.add("wrong");
+    showFeedback("❌");
+    // 标出正确答案
+    document.querySelectorAll("#optionsGrid .opt").forEach(b => {
+      if (b.textContent === correctText) b.classList.add("correct");
+    });
+    speakWord(q.word.en);
+  }
+
+  setTimeout(() => {
+    state.idx++;
+    if (state.idx < state.total) {
+      renderQuestion();
+    } else {
+      showResult();
+    }
+  }, 1200);
+}
+
+/* ---------- 结算 ---------- */
+function showResult() {
+  // 更新最高分
+  const lvId = state.level.id;
+  if (!state.best[lvId] || state.score > state.best[lvId]) {
+    state.best[lvId] = state.score;
+    try { localStorage.setItem("enGameBest", JSON.stringify(state.best)); } catch {}
+  }
+
+  const pct = state.correct / state.total;
+  const emoji = pct >= 0.9 ? "🏆" : pct >= 0.7 ? "🎉" : pct >= 0.5 ? "💪" : "🌱";
+  const title = pct >= 0.9 ? "太厉害啦!" : pct >= 0.7 ? "做得很好!" : pct >= 0.5 ? "继续加油!" : "别灰心，再来一次!";
+  const stars = pct >= 0.9 ? "⭐⭐⭐" : pct >= 0.7 ? "⭐⭐" : pct >= 0.5 ? "⭐" : "💪";
+
+  document.getElementById("resultEmoji").textContent = emoji;
+  document.getElementById("resultTitle").textContent = title;
+  document.getElementById("resultStars").textContent = stars;
+  document.getElementById("resultScore").textContent = state.score;
+  document.getElementById("resultSub").textContent =
+    `答对 ${state.correct} / ${state.total} 题` +
+    (state.best[lvId] > state.score ? `  最高分 ${state.best[lvId]}` : "");
+
+  showScreen("screenResult");
+
+  // 表现好时放烟花
+  if (pct >= 0.7) { spawnFirework(); spawnFirework(); spawnFirework(); }
+}
+
+/* ---------- 工具 ---------- */
+function showScreen(id) {
+  document.querySelectorAll(".screen").forEach(s => s.classList.remove("active"));
+  document.getElementById(id).classList.add("active");
+  // 切屏后自动聚焦该屏第一个 focusable 元素
+  setTimeout(() => {
+    const first = document.querySelector(`#${id} .focusable`);
+    if (first) first.focus();
+  }, 50);
+}
+
+/* ---------- TV 遥控器支持 ---------- */
+/* 复用 tv.html 的几何距离方向锥算法 */
+function navFocus(dx, dy) {
+  const cur = document.activeElement;
+  const list = Array.from(document.querySelectorAll(".screen.active .focusable"));
+  if (!list.length) return;
+  if (!cur || !list.includes(cur)) { list[0].focus(); return; }
+  const cr = cur.getBoundingClientRect();
+  const cx = cr.left + cr.width / 2, cy = cr.top + cr.height / 2;
+  let best = null, bestD = Infinity;
+  for (const el of list) {
+    if (el === cur) continue;
+    const r = el.getBoundingClientRect();
+    const ex = r.left + r.width / 2, ey = r.top + r.height / 2;
+    const ddx = ex - cx, ddy = ey - cy;
+    const primary = dx !== 0 ? ddx : ddy;
+    const secondary = dx !== 0 ? ddy : ddx;
+    if (Math.sign(primary) !== Math.sign(dx !== 0 ? dx : dy)) continue;
+    if (Math.abs(primary) < 10) continue;
+    if (Math.abs(secondary) > Math.abs(primary) * 1.6) continue;
+    const dist = Math.abs(primary) + Math.abs(secondary) * 0.6;
+    if (dist < bestD) { bestD = dist; best = el; }
+  }
+  if (best) best.focus();
+}
+
+/* 全局按键监听 */
+document.addEventListener("keydown", e => {
+  const cur = document.activeElement;
+  const active = document.querySelector(".screen.active");
+  if (!active) return;
+
+  // 答题进行中（选项被禁用）时忽略遥控器方向键，避免误操作
+  const disabledOpts = document.querySelectorAll("#optionsGrid .opt:not(.correct):not(.wrong)");
+  const answering = disabledOpts.length === 0 &&
+                    document.activeElement &&
+                    document.activeElement.closest("#screenGame");
+
+  if (e.key === "ArrowUp")    { e.preventDefault(); navFocus(0, -1); }
+  else if (e.key === "ArrowDown")  { e.preventDefault(); navFocus(0,  1); }
+  else if (e.key === "ArrowLeft")  { e.preventDefault(); navFocus(-1, 0); }
+  else if (e.key === "ArrowRight") { e.preventDefault(); navFocus( 1, 0); }
+  else if (e.key === "Enter" || e.key === "Center") {
+    // 居中/确定键 = 点击当前焦点元素
+    e.preventDefault();
+    if (cur && cur.classList.contains("focusable") && typeof cur.click === "function") {
+      cur.click();
+    }
+  }
+  else if (e.key === "Escape" || e.key === "Backspace" || e.key === "GoBack") {
+    // 返回键 = 层级返回：游戏页→首页，结算页→首页，首页→入口
+    e.preventDefault();
+    if (active.id === "screenGame" || active.id === "screenResult") {
+      goHome();
+    } else if (active.id === "screenHome" && window.TVNative && window.TVNative.goHome) {
+      window.TVNative.goHome();
+    }
+  }
+});
+function goHome() { showScreen("screenHome"); renderLevels(); }
+
+/* Android 壳遥控器桥接：方向键/确定键/返回键交给页面处理 */
+window.tvKey = function (k) {
+  if (k === "center") {
+    const cur = document.activeElement;
+    if (cur && cur.classList.contains("focusable") && typeof cur.click === "function") {
+      cur.click();
+      return "1";
+    }
+    return "0";
+  }
+  const map = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] };
+  const d = map[k];
+  if (d) { navFocus(d[0], d[1]); return "1"; }
+  return "0";
+};
+window.tvBack = function () {
+  const active = document.querySelector(".screen.active");
+  if (!active) return "no";
+  if (active.id === "screenGame" || active.id === "screenResult") { goHome(); return "handled"; }
+  // 游戏选择首页再返回 → 交回原生进入入口首页
+  if (window.TVNative && window.TVNative.goHome) { window.TVNative.goHome(); return "handled"; }
+  return "no";
+};
+function replay() { startLevel(state.level.id); }
+
+function showFeedback(emoji) {
+  const d = document.createElement("div");
+  d.className = "feedback"; d.textContent = emoji;
+  document.body.appendChild(d);
+  setTimeout(() => d.remove(), 800);
+}
+
+/* ---------- 英文发音：系统TTS → 内置单词音频 → Web Speech 三级兜底 ---------- */
+function speakWord(word) {
+  // 1) Android 系统 TTS（部分电视支持）
+  try {
+    if (window.TVNative && window.TVNative.speak) {
+      if (window.TVNative.speak(word) === "ok") return;
+    }
+  } catch (e) { }
+  // 2) 内置单词音频（打包在 APK 中，完全离线可用）
+  try {
+    const key = String(word || "").toLowerCase().replace(/[^a-z]/g, "");
+    if (key) {
+      const a = new Audio("/tts/" + key + ".wav");
+      a.volume = 1;
+      const p = a.play();
+      if (p && p.catch) p.catch(() => fallbackSpeech(word));
+      return;
+    }
+  } catch (e) { }
+  fallbackSpeech(word);
+}
+
+/** 浏览器语音合成兜底（PC 浏览器可用） */
+function fallbackSpeech(word) {
+  try {
+    if (!("speechSynthesis" in window)) return;
+    window.speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(word);
+    u.lang = "en-US";
+    u.rate = 0.8;      // 稍慢，适合儿童
+    u.pitch = 1.1;     // 略高，卡通感
+    window.speechSynthesis.speak(u);
+  } catch (e) { }
+}
+function speakCurrent() {
+  if (window._curQ) speakWord(window._curQ.word.en);
+}
+
+/* ---------- 烟花粒子 ---------- */
+function spawnFirework() {
+  const colors = ["#ff7675","#fdcb6e","#55efc4","#74b9ff","#a29bfe","#fd79a8"];
+  const cx = 30 + Math.random() * 40; // 屏幕中间随机位置
+  const cy = 20 + Math.random() * 30;
+  for (let i = 0; i < 18; i++) {
+    const p = document.createElement("div");
+    p.className = "firework";
+    p.style.background = colors[Math.floor(Math.random()*colors.length)];
+    p.style.left = cx + "%";
+    p.style.top  = cy + "%";
+    document.body.appendChild(p);
+
+    const angle = (Math.PI * 2 * i) / 18;
+    const dist  = 80 + Math.random() * 80;
+    const dx = Math.cos(angle) * dist;
+    const dy = Math.sin(angle) * dist;
+
+    p.animate([
+      { transform: "translate(0,0) scale(1)", opacity: 1 },
+      { transform: `translate(${dx}px,${dy}px) scale(0)`, opacity: 0 }
+    ], { duration: 900, easing: "cubic-bezier(.2,.7,.3,1)" });
+
+    setTimeout(() => p.remove(), 950);
+  }
+}
+</script>
+</body>
+</html>

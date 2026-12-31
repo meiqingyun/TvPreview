@@ -348,9 +348,11 @@ async function renderViewer() {
   } else if (viewer.type === 'audio') {
     const a = document.createElement('audio');
     a.src = fileUrl(f);
-    a.controls = true; a.autoplay = true;
+    a.controls = true; a.autoplay = true; a.preload = 'auto';
     a.style.width = '80%'; a.style.maxWidth = '600px';
+    a.addEventListener('error', () => toast('音频播放失败，可能格式不支持'));
     stage.appendChild(a);
+    a.play().catch(() => {});
   } else if (viewer.type === 'text') {
     viewer.textIdx = 0;
     viewer.textPath = f.path;
@@ -459,6 +461,17 @@ window.tvKey = function (k) {
         }
       }
     }
+    if (viewer.type === 'audio') {
+      const a = $('#stage audio');
+      if (a) {
+        if (k === 'center') {
+          if (a.paused) { a.play().catch(() => {}); toast('播放'); } else { a.pause(); toast('暂停'); }
+          return '1';
+        }
+        if (k === 'up') { a.volume = Math.min(1, a.volume + 0.1); toast('音量 ' + Math.round(a.volume * 100) + '%'); return '1'; }
+        if (k === 'down') { a.volume = Math.max(0, a.volume - 0.1); toast('音量 ' + Math.round(a.volume * 100) + '%'); return '1'; }
+      }
+    }
     if (k === 'center') return '1';
   }
   if (k === 'center') {
@@ -476,6 +489,8 @@ window.tvKey = function (k) {
 function goBack() {
   if (viewer) { closeViewer(); return true; }
   if (state.path) { load(state.parent || ''); return true; }
+  // 已在根目录：返回入口首页
+  if (window.TVNative && window.TVNative.goHome) { window.TVNative.goHome(); return true; }
   return false;
 }
 window.tvBack = function () { return goBack() ? 'handled' : 'no'; };

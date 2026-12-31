@@ -12,6 +12,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.OpenableColumns
+import android.speech.tts.TextToSpeech
 import android.util.Log
 import android.view.KeyEvent
 import android.view.View
@@ -33,6 +34,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import org.json.JSONObject
 import java.io.FileOutputStream
+import java.util.Locale
 
 /**
  * 主 Activity：全屏 WebView 加载 TV 页面，适配电视遥控器操作。
@@ -56,8 +58,15 @@ class MainActivity : AppCompatActivity() {
     private lateinit var localServer: LocalServer
     /** 远程目录自动同步管理器：连上服务器后把指定目录增量同步到电视本地 */
     private lateinit var syncManager: SyncManager
+    /** 系统语音合成引擎：电视 WebView 常无语音引擎，用来朗读英文单词 */
+    private var tts: TextToSpeech? = null
+    @Volatile
+    private var ttsReady = false
     /** 本地服务根地址，如 http://127.0.0.1:18080 */
     private var localBase = ""
+    /** 探测到的可用远程服务器地址，空表示当前不可用 */
+    @Volatile
+    private var remoteBase = ""
     /** 页面是否已加载完成（用于判断遥控器按键是否转发给页面） */
     @Volatile
     private var pageReady = false
@@ -125,16 +134,31 @@ class MainActivity : AppCompatActivity() {
         syncManager = SyncManager(applicationContext, localServer) { msg ->
             runOnUiThread { toast(msg) }
         }
+        // 初始化系统 TTS，供游戏页朗读英文单词（WebView 自带 speechSynthesis 在电视上常无声）
+        tts = TextToSpeech(applicationContext) { status ->
+            ttsReady = status == TextToSpeech.SUCCESS
+            Log.i(TAG, "tts init status=$status")
+        }
+        // 请求音频焦点，避免电视上媒体播放被系统或其它应用静音抢占
+        try {
+            val am = getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+            am.requestAudioFocus(
+                null,
+                android.media.AudioManager.STREAM_MUSIC,
+                android.media.AudioManager.AUDIOFOCUS_GAIN
+            )
+        } catch (e: Exception) {
+            Log.w(TAG, "audio focus failed: ${e.message}")
+        }
         webView.addJavascriptInterface(Bridge(), "TVNative")
 
         val candidates = loadCandidates()
-        if (localBase.isNotBlank()) {
-            loadLocalPage(connecting = candidates.isNotEmpty())
-        }
+        // 先显示入口首页（方格图标），服务器探测结果只更新首页状态，由用户选择功能
+        if (localBase.isNotBlank()) loadHomePage()
         if (candidates.isEmpty()) {
             showServerConfigDialog(initial = true)
         } else {
-            startWithCandidates(candidates, fromLocalPage = true)
+            probeAndUpdateHome(candidates)
         }
     }
 
@@ -243,8 +267,8 @@ class MainActivity : AppCompatActivity() {
             false
         }
         if (!started) {
-            toast("未探测到服务器，已进入离线模式，可浏览已缓存的文件")
-            loadLocalPage()
+            toast("未探测到服务器，可离线使用")
+            notifyHomeServerState(false)
             return
         }
         handler.postDelayed({
@@ -252,10 +276,12 @@ class MainActivity : AppCompatActivity() {
                 val found = candidates.firstOrNull { pingServer(it) }
                 runOnUiThread {
                     if (found != null) {
-                        loadServer(found)
+                        remoteBase = found
+                        notifyHomeServerState(true)
                     } else {
-                        toast("仍未连接，已进入离线模式，可随时按菜单键重试")
-                        loadLocalPage()
+                        remoteBase = ""
+                        toast("仍未连接，可离线使用，随时按菜单键重试")
+                        notifyHomeServerState(false)
                     }
                 }
             }.start()
@@ -311,6 +337,8 @@ class MainActivity : AppCompatActivity() {
                 fallingBack = false
                 // 页面内部自行管理导航，清空 WebView 历史避免返回键在旧页面间循环
                 view?.clearHistory()
+                // 回到入口首页时同步服务器连接状态
+                if (isHomePage()) notifyHomeServerState(remoteBase.isNotBlank())
             }
 
             override fun onReceivedError(
@@ -373,7 +401,46 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** 加载本地内置的离线页面（可带 connecting 参数显示「正在连接」状态） */
+    /** 加载本地入口首页（方格图标功能入口） */
+    private fun loadHomePage() {
+        if (localBase.isBlank()) {
+            toast("本地服务启动失败，请重启应用")
+            return
+        }
+        pageReady = false
+        webView.loadUrl("$localBase/")
+    }
+
+    /** 判断当前是否停留在入口首页 */
+    private fun isHomePage(): Boolean {
+        val u = webView.url ?: return false
+        if (localBase.isBlank()) return false
+        return u == "$localBase/" || u == localBase
+    }
+
+    /**
+     * 后台探测服务器，结果只更新首页状态徽标，不自动跳转页面。
+     * 用户点「看视频」时才按状态进入远程页面或本地离线页面。
+     */
+    private fun probeAndUpdateHome(candidates: List<String>) {
+        Thread {
+            val found = candidates.firstOrNull { pingServer(it) }
+            runOnUiThread {
+                remoteBase = found ?: ""
+                notifyHomeServerState(found != null)
+                if (found == null) autoStartTailscale(candidates)
+            }
+        }.start()
+    }
+
+    /** 把连接状态推送给首页，更新「已连接电脑 / 离线模式」徽标 */
+    private fun notifyHomeServerState(ok: Boolean) {
+        if (pageReady) {
+            webView.evaluateJavascript("window.setServerState && window.setServerState($ok)", null)
+        }
+    }
+
+    /** 加载本地内置的离线文件页面（可带 connecting 参数显示「正在连接」状态） */
     private fun loadLocalPage(connecting: Boolean = false) {
         if (localBase.isBlank()) {
             toast("本地服务启动失败，请重启应用")
@@ -381,12 +448,13 @@ class MainActivity : AppCompatActivity() {
         }
         pageReady = false
         val q = if (connecting) "?connecting=1" else ""
-        webView.loadUrl("$localBase/$q")
+        webView.loadUrl("$localBase/files$q")
     }
 
     /** 加载服务器地址的 TV 页面，自动拼接已保存的 token */
     private fun loadServer(baseUrl: String) {
         val clean = baseUrl.trim().trimEnd('/')
+        remoteBase = clean
         val token = prefs.getString(KEY_TOKEN, "") ?: ""
         val sep = if (clean.contains("?")) "&" else "?"
         val url = if (clean.contains("/tv")) clean else "$clean/tv"
@@ -530,17 +598,18 @@ class MainActivity : AppCompatActivity() {
         dialog.show()
     }
 
-    /** 菜单键：打开功能菜单（重连 / 本地文件 / 导入 / 配置） */
+    /** 菜单键：打开功能菜单（返回入口 / 重连 / 本地文件 / 导入 / 配置） */
     private fun showMenuDialog() {
-        val items = arrayOf("重新连接服务器", "打开本地文件（离线）", "从 U 盘导入文件", "配置服务器地址")
+        val items = arrayOf("返回入口首页", "重新连接服务器", "打开本地文件（离线）", "从 U 盘导入文件", "配置服务器地址")
         AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
             .setTitle("菜单")
             .setItems(items) { d, which ->
                 when (which) {
-                    0 -> retryRemoteInternal()
-                    1 -> loadLocalPage()
-                    2 -> pickFiles()
-                    3 -> showServerConfigDialog(initial = false)
+                    0 -> loadHomePage()
+                    1 -> retryRemoteInternal()
+                    2 -> loadLocalPage()
+                    3 -> pickFiles()
+                    4 -> showServerConfigDialog(initial = false)
                 }
                 d.dismiss()
             }
@@ -548,7 +617,7 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    /** 重新探测服务器地址，成功后自动切到远程页面 */
+    /** 重新探测服务器地址：首页只更新状态，其它页面成功后直接进入远程文件页 */
     private fun retryRemoteInternal() {
         val candidates = loadCandidates()
         if (candidates.isEmpty()) {
@@ -556,7 +625,11 @@ class MainActivity : AppCompatActivity() {
             return
         }
         toast("正在连接服务器…")
-        startWithCandidates(candidates, fromLocalPage = false)
+        if (isHomePage()) {
+            probeAndUpdateHome(candidates)
+        } else {
+            startWithCandidates(candidates, fromLocalPage = false)
+        }
     }
 
     /** 打开系统文件选择器批量导入文件 */
@@ -686,7 +759,8 @@ class MainActivity : AppCompatActivity() {
         // 先让页面处理：关闭查看器 / 返回上级目录
         webView.evaluateJavascript("(function(){try{return window.tvBack?window.tvBack():'no'}catch(e){return 'no'}})()") { result ->
             if (result == null || !result.contains("handled")) {
-                if (webView.canGoBack()) webView.goBack() else finish()
+                // 页面未消费返回：非首页回到入口首页，首页则退出应用
+                if (isHomePage()) finish() else loadHomePage()
             }
         }
     }
@@ -711,6 +785,11 @@ class MainActivity : AppCompatActivity() {
         handler.removeCallbacks(okLongRunnable)
         webView.stopLoading()
         webView.destroy()
+        try { tts?.shutdown() } catch (e: Exception) { }
+        try {
+            val am = getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+            am.abandonAudioFocus(null)
+        } catch (e: Exception) { }
         try { localServer.stop() } catch (e: Exception) { }
         super.onDestroy()
     }
@@ -720,6 +799,71 @@ class MainActivity : AppCompatActivity() {
      * 远程页面用它发起后台缓存；离线页面用它重连、导入文件、读取本机信息。
      */
     private inner class Bridge {
+
+        /**
+         * 入口首页：进入「文件查看/播放」。
+         * 已探测到服务器则打开远程文件页，否则打开本地离线文件页。
+         */
+        @JavascriptInterface
+        fun openFiles() {
+            runOnUiThread {
+                val base = remoteBase
+                if (base.isNotBlank()) {
+                    loadServer(base)
+                } else if (localBase.isNotBlank()) {
+                    loadLocalPage()
+                }
+            }
+        }
+
+        /** 入口首页：进入英语益智小游戏（内置离线页面） */
+        @JavascriptInterface
+        fun openGame() {
+            runOnUiThread {
+                if (localBase.isBlank()) return@runOnUiThread
+                pageReady = false
+                webView.loadUrl("$localBase/game")
+            }
+        }
+
+        /** 返回入口首页 */
+        @JavascriptInterface
+        fun goHome() {
+            runOnUiThread { loadHomePage() }
+        }
+
+        /** 进入贪吃蛇小游戏 */
+        @JavascriptInterface
+        fun openSnake() {
+            runOnUiThread {
+                if (localBase.isBlank()) return@runOnUiThread
+                pageReady = false
+                webView.loadUrl("$localBase/snake")
+            }
+        }
+
+        /** 朗读英文单词：系统 TTS 可用时返回 ok，否则返回 unavailable 由页面播放内置音频 */
+        @JavascriptInterface
+        fun speak(text: String?): String {
+            if (text.isNullOrBlank()) return "unavailable"
+            val engine = tts ?: return "unavailable"
+            if (!ttsReady) return "unavailable"
+            runOnUiThread {
+                try {
+                    engine.language = Locale.US
+                    engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "word")
+                } catch (e: Exception) {
+                    Log.w(TAG, "tts speak failed: ${e.message}")
+                }
+            }
+            return "ok"
+        }
+
+        /** 入口首页查询服务器连接状态 */
+        @JavascriptInterface
+        fun serverState(): String {
+            return JSONObject().put("ok", remoteBase.isNotBlank()).put("base", remoteBase).toString()
+        }
 
         /**
          * 后台缓存远程文件。返回 started/running/exists/no_space/skip/error。

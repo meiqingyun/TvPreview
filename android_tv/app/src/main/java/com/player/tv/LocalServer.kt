@@ -222,7 +222,11 @@ class LocalServer(private val context: Context) {
     ) {
         val headOnly = method == "HEAD"
         when {
-            path == "/" || path == "/index.html" -> serveAsset("www/index.html", out)
+            path == "/" || path == "/home" || path == "/index.html" -> serveAsset("www/home.html", out)
+            path == "/files" -> serveAsset("www/index.html", out)
+            path == "/game" -> serveAsset("www/game.html", out)
+            path == "/snake" -> serveAsset("www/snake.html", out)
+            path.startsWith("/tts/") -> serveAsset("www/tts/" + path.removePrefix("/tts/"), out)
             path == "/upload" || path == "/upload.html" -> serveAsset("www/upload.html", out)
             path == "/api/ping" -> jsonResponse(out, JSONObject().put("ok", true).put("app", "tv-local"))
             path == "/api/info" -> jsonResponse(out, infoJson())
@@ -867,6 +871,7 @@ class LocalServer(private val context: Context) {
             assetPath.endsWith(".html") -> "text/html; charset=utf-8"
             assetPath.endsWith(".css") -> "text/css; charset=utf-8"
             assetPath.endsWith(".js") -> "application/javascript; charset=utf-8"
+            assetPath.endsWith(".wav") -> "audio/wav"
             assetPath.endsWith(".png") -> "image/png"
             else -> "application/octet-stream"
         }

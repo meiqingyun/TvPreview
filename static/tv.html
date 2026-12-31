@@ -765,9 +765,11 @@ async function renderViewer() {
     autoCacheRemote(f);
     const a = document.createElement('audio');
     a.src = `/api/file?path=${encodeURIComponent(f.path)}&token=${TOKEN}`;
-    a.controls = true; a.autoplay = true;
+    a.controls = true; a.autoplay = true; a.preload = 'auto';
     a.style.width = '80%'; a.style.maxWidth = '600px';
+    a.addEventListener('error', () => toast('音频播放失败，可能格式不支持'));
     stage.appendChild(a);
+    a.play().catch(() => {});
   }
 }
 /** 渲染 Office 文档（doc/docx/xls/xlsx/pdf/rtf 等）的当前页 */
@@ -870,6 +872,17 @@ window.tvKey = function (k) {
           else { v.pause(); toast('暂停'); }
           return '1';
         }
+      }
+    }
+    if (viewer.type === 'audio') {
+      const a = $('#stage audio');
+      if (a) {
+        if (k === 'center') {
+          if (a.paused) { a.play().catch(() => {}); toast('播放'); } else { a.pause(); toast('暂停'); }
+          return '1';
+        }
+        if (k === 'up') { a.volume = Math.min(1, a.volume + 0.1); toast('音量 ' + Math.round(a.volume * 100) + '%'); return '1'; }
+        if (k === 'down') { a.volume = Math.max(0, a.volume - 0.1); toast('音量 ' + Math.round(a.volume * 100) + '%'); return '1'; }
       }
     }
     if (k === 'center') { return '1'; }
